@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+dist/
+build/
+*.spec
+# Secrets and runtime state: never commit.
+hub.ini
+agent.ini
+agent-state.json
+# tinytuya wizard output: Tuya API secret and plug keys.
+tinytuya.json
+devices.json
+tuya-raw.json
+snapshot.json
+*.db
+*.db-journal
+sessions/
+# Docker deployment: config, database and tunnel token.
+data/
+.env
+*.bak

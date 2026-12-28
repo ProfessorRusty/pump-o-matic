@@ -1,0 +1,252 @@
+# Setting up a pump-o-matic agent
+
+🦝 *Ah, a new lab partner with their own equipment. Professor Rusty here. Follow along step by step, and we'll have your apparatus on the bench before the coffee cools.*
+
+The **agent** is the small program that runs on a computer next to your pump and webcam. It connects out to the pump-o-matic hub over the internet. When people press buttons in Telegram or Discord, the hub passes the press to your agent, and the agent switches your plug and takes photos.
+
+```
+Telegram ─┐
+Discord  ─┴► hub (pump-o-matic.rustys-workshop.dev) ◄── your agent ──► smart plug
+                                                                    └─► webcam
+```
+
+You don't need to open any ports or change your router. The agent always dials out.
+
+**On Windows?** Follow [AGENT_SETUP_WINDOWS.md](AGENT_SETUP_WINDOWS.md) instead. It uses plain Python and doesn't need uv.
+
+**Safety first.** The agent switches the plug off when it starts, after every run, and whenever it loses the hub. But a software timer is not a safety device. A power cut, a crash or a network failure on your computer can still leave the plug on. Only connect something where that would be acceptable, and keep your own way to cut the power.
+
+## What you need
+
+*Every good experiment starts with a proper inventory. Check yours twice. I certainly would.*
+
+- A computer that stays on near the pump: Linux (including Raspberry Pi), macOS or Windows. Windows hasn't been tested yet.
+- A **smart plug** on the same network as that computer: a **TP-Link Kasa** plug, or a **Geeni** or other Tuya plug (see [AGENT_SETUP_TUYA.md](AGENT_SETUP_TUYA.md)). You can skip this to test, or to run a camera only.
+- A **USB webcam**, if you want photos (optional).
+- [**uv**](https://docs.astral.sh/uv/getting-started/installation/), which installs the right Python for you.
+- **Telegram** or **Discord** (or both), and permission from the hub's admin to pair a pump. See step 5.
+
+## 1. Get the agent
+
+Download [pump-o-matic-agent.zip](https://github.com/ProfessorRusty/pump-o-matic/releases/latest/download/pump-o-matic-agent.zip) from the latest release, and extract it somewhere permanent. Then, in the `pump-o-matic-agent` folder, run:
+
+```sh
+uv sync --extra agent --extra webcam
+```
+
+This installs only what the agent needs. Leave out `--extra webcam` if you don't have a camera.
+
+## 2. Create your config
+
+```sh
+uv run pumpomatic-agent
+```
+
+The first run creates **`agent.ini`** in the folder you ran it from, then stops so you can fill it in. Keep that file private: it can hold your Kasa password or your Tuya plug's key.
+
+## 3. Fill in `agent.ini`
+
+*The paperwork. I know, darling, but sloppy notes make for sloppy science. Each setting is explained right where it lives.*
+
+### Hub
+
+```ini
+[HUB]
+url = wss://pump-o-matic.rustys-workshop.dev/agent
+name = Rusty's garage pump
+```
+
+- `url`: already set to the hosted hub. Change it only if the hub's admin gives you a different address.
+- `name`: **change this.** It's what people see in chats and in `/devices`. If you run more than one agent, give each a different name.
+
+### Plug
+
+```ini
+[PLUG]
+driver = kasa
+ip = 192.168.1.50
+username =
+password =
+device_id =
+local_key =
+version =
+```
+
+- `driver`: `kasa` for a Kasa plug, `tuya` for a Geeni or other Tuya plug, `stub` for a pretend plug that only logs (good for a first test), or `none` for a camera with no pump.
+- `ip`: the plug's address on your network. Leave it blank if it's your only Kasa device, and the agent will find it. To list your plugs, run `uv run kasa discover` in the project folder.
+- `username` and `password`: your TP-Link/Kasa account, which only newer plugs need. Fill in both or neither. They stay on your computer and are never sent to the hub.
+- `device_id`, `local_key` and `version`: for a Tuya plug only. Kasa plugs leave them blank. **Using a Geeni or other Tuya plug?** Follow [AGENT_SETUP_TUYA.md](AGENT_SETUP_TUYA.md) to get them, then come back for `[PUMP]`.
+
+### Pump
+
+```ini
+[PUMP]
+buttons = 2, 5, 10
+max_seconds = 60
+max_user_in_queue = 3
+gap_seconds = 3
+liters_per_minute = 1.3
+```
+
+| Setting | What it does |
+| --- | --- |
+| `buttons` | One ⚡ button per duration, in seconds |
+| `max_seconds` | The longest single run allowed, whatever is asked |
+| `max_user_in_queue` | How many runs one person can have waiting |
+| `gap_seconds` | Pause between one run ending and the next starting |
+| `liters_per_minute` | Your pump's flow, for the "Air pumped" stat. Set it to `0` to hide that stat. |
+
+### Webcam
+
+```ini
+[WEBCAM]
+driver = opencv
+port = 0
+resolution_width = 1920
+resolution_height = 1080
+```
+
+- `driver`: `opencv` for a real camera, `stub` for a test pattern, or `none` for no 📸 button.
+- `port`: the camera number. `0` is usually the first webcam. Try `1` if you have more than one, or if a built-in laptop camera takes `0`.
+
+### Status page
+
+```ini
+[UI]
+port = 8781
+```
+
+The agent serves a small status page at http://127.0.0.1:8781. It shows the pairing code, whether you're connected and what the pump is doing. Only your computer can open it. Set the port to `0` to turn it off.
+
+## 4. Start the agent
+
+*The moment of truth. Watch for your pairing code: it's shy and only sticks around for 10 minutes.*
+
+```sh
+uv run pumpomatic-agent
+```
+
+The first time, it prints a pairing code, which also appears on the status page:
+
+```
+    Pair this device: send  /pair K88PG8  to the bot.
+```
+
+The code is valid for 10 minutes. If it expires, restart the agent for a new one.
+
+## 5. Pair it
+
+*Time we were properly introduced. Keep that code between us.* 😉
+
+Pair from whichever platform you use. To use both, pair from one and link the other afterwards (see below).
+
+**Telegram**
+
+1. Open a **private** chat with **@rustys_pump_o_matic_bot** and send `/start`.
+2. Send `/pair CODE`, using the code your agent showed.
+
+**Discord**
+
+1. Add **Professor Rusty** to a server you manage with [this invite link](https://discord.com/oauth2/authorize?client_id=1586880253123493940&scope=bot+applications.commands&permissions=274878008320). You need the Manage Server permission there. The link asks only for the permissions the bot uses: viewing channels, sending messages and photos, and replying to its own panels.
+2. In any channel of that server, type `/pair` and enter the code. Only you see the code and the reply.
+
+If the bot says it only pairs pumps for its owners, it also tells you your user id on that platform. Send that id to the hub's admin. Once they've added you, pair again. If you're already an owner on the other platform, link your accounts instead; then you can pair from either.
+
+Once paired, the agent saves a token in `agent-state.json` and reconnects by itself from then on. Keep that file private. Anyone who has it could pose as your pump.
+
+## 6. Post your controls
+
+*Now put your apparatus on display. Go on, your lab partners are waiting.*
+
+In any Telegram group after adding the bot to it, or any channel in a Discord server that has the bot, send:
+
+```
+/panel
+```
+
+If you have more than one pump, send `/panel Rusty's garage pump`. Everyone in the group can now tap ⚡ to queue a run and 📸 for a photo. Only you can use ⏸ Pause, ▶ Resume and ⏹ Stop.
+
+| Command | What it does |
+| --- | --- |
+| `/devices` | Your pumps and whether they're online |
+| `/panel [name]` | Post the controls in this chat |
+| `/pump [@owner\|all] seconds [message]` | Queue a run with a short message, up to the longest button. With several pumps in a chat, name the owner, use `all`, or reply to a pump's panel. |
+| `/stats` | Total on time, air pumped and top pumpers |
+| `/resetstats [name]` | Start your pump's stats from zero |
+| `/unpair name` | Remove a pump from your account |
+| `/link [CODE]` | Link your Telegram and Discord accounts (see below) |
+| `/unlink` | Split them again |
+
+On Discord, `/pump` has a `device` option instead of `@owner` and replies: start typing and pick a pump from the list.
+
+### Using both Telegram and Discord
+
+*Pumping on both? Ambitious. I like that in a lab partner. Link them, and I'll keep one set of notes on you.*
+
+Link your two accounts once, and your pumps, owner buttons and stats work from both. Your runs count once toward the per-person queue limit, and once on Top pumpers.
+
+1. Send `/link` to the bot on either platform: in a private chat on Telegram, or anywhere on Discord. It replies with a code that only you can see.
+2. Within 10 minutes, send `/link CODE` from your account on the other platform.
+
+Keep the code to yourself: whoever redeems it gets control of your pumps. `/unlink` splits the accounts again. The pumps stay with the account you didn't send it from.
+
+## Keep it running (Linux)
+
+To start the agent at boot without staying logged in, create `~/.config/systemd/user/pumpomatic-agent.service`. Replace the two paths with your own; `which uv` shows the path to uv.
+
+```ini
+[Unit]
+Description=pump-o-matic agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/home/you/pump-o-matic
+ExecStart=/home/you/.local/bin/uv run pumpomatic-agent
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
+Then run:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now pumpomatic-agent
+loginctl enable-linger "$USER"          # keep it running after you log out
+journalctl --user -u pumpomatic-agent -f   # watch the log
+```
+
+This service file is a starting point and hasn't been tested on a Pi yet.
+
+## Troubleshooting
+
+*Even the finest experiments misbehave. Don't panic. Consult the chart.*
+
+| You see | What to do |
+| --- | --- |
+| `Can't connect to the hub: … Name or service not known` | The computer can't look up the hub's address. Check the internet connection and the `url` spelling. The agent keeps retrying by itself. |
+| `Can't connect to the hub: … 502` or connection refused | The hub is down or restarting. The agent reconnects once it's back. |
+| `Hub rejected us: Unknown device token. Pair again.` | The pump was removed with `/unpair`, or the hub lost its data. The agent shows a new pairing code; send it with `/pair CODE`. |
+| `Hub speaks protocol N; update the agent.` | Get the latest project from the hub's admin and run `uv sync --extra agent --extra webcam` again. |
+| `Too many devices are waiting to pair` | Try again in a few minutes. |
+| `Set PLUG.ip to select a plug. Discovered: …` | More than one Kasa device answered. Copy the right address into `ip`. |
+| `Could not open webcam 0` | Try `port = 1`. Close any other app using the camera, such as a video call or OBS. |
+| Errors that start `Tuya plug:` or mention `PLUG.local_key` | See the troubleshooting table in [AGENT_SETUP_TUYA.md](AGENT_SETUP_TUYA.md). |
+| Panel says the plug is **FAULT** | The plug didn't confirm it switched off. **Check it by hand.** The agent keeps trying to switch it off but takes no new runs until you restart it. |
+| Buttons say "is offline" | The agent isn't running or can't reach the hub. Check its terminal or the status page. |
+
+## What the agent shares with the hub
+
+- **Sent:** your pump's name, the buttons and limits from `[PUMP]`, the live queue (who's waiting and for how long), how long each run lasted, and photos, only when someone taps 📸.
+- **Never sent:** your Kasa username and password, your Tuya plug's device ID and local key, your plug's IP address and your camera settings.
+
+## Removing a pump
+
+*Leaving so soon? The lab door is always open.*
+
+1. Send `/unpair name` to the bot.
+2. Stop the agent and delete `agent-state.json`.
+3. To start over, run the agent again for a new pairing code.

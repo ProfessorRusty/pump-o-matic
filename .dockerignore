@@ -1,0 +1,14 @@
+.venv
+.git
+.pytest_cache
+**/__pycache__
+data
+.env
+*.ini
+*.db
+*.db-journal
+*.bak
+agent-state.json
+dist
+build
+tests

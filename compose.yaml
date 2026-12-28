@@ -1,0 +1,28 @@
+# Hub plus a Cloudflare Tunnel. See docs/DEPLOY.md.
+#   docker compose up -d --build
+name: pump-o-matic
+
+services:
+  hub:
+    build: .
+    image: pump-o-matic-hub
+    restart: unless-stopped
+    # Match the owner of ./data on the host, so the container can read hub.ini (mode 600).
+    user: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      - ./data:/data
+      - /etc/localtime:/etc/localtime:ro  # Log and /stats times in the host's timezone.
+    ports:
+      # Agents on this machine keep using ws://localhost:8780/agent. Not exposed to the LAN.
+      - "127.0.0.1:8780:8780"
+    stop_grace_period: 15s
+
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      # From the Cloudflare dashboard when you create the tunnel. Lives in .env, never in git.
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - hub

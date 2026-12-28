@@ -1,0 +1,247 @@
+"""The agent's connection to the hub: dial out, say hello, run what the hub sends."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import logging
+import random
+from collections import deque
+from dataclasses import dataclass, field
+
+import aiohttp
+from pydantic import ValidationError
+
+from pumpomatic.core import protocol as p
+
+from .camera import Camera
+from .pump import Entry, PumpQueue, Refused
+from .settings import TokenStore
+
+logger = logging.getLogger(__name__)
+HEARTBEAT_SECONDS = 10  # A dead link is noticed within about two heartbeats.
+OUTBOX_SIZE = 1000  # Run reports kept while the hub is unreachable.
+MAX_BACKOFF_SECONDS = 30
+
+
+@dataclass
+class AgentStatus:
+    """What the local status page shows."""
+
+    connected: bool = False
+    paired: bool = False
+    owner: str = ""
+    pairing_code: str = ""
+    last_error: str = ""
+    log: deque[str] = field(default_factory=lambda: deque(maxlen=50))
+
+
+class AgentClient:
+    def __init__(
+        self,
+        *,
+        url: str,
+        name: str,
+        tokens: TokenStore,
+        pump: PumpQueue | None,
+        camera: Camera | None,
+        buttons: tuple[str, ...],
+        liters_per_minute: float | None = None,
+    ) -> None:
+        self.url = url
+        self.name = name
+        self.tokens = tokens
+        self.pump = pump
+        self.camera = camera
+        self.buttons = buttons
+        self.liters_per_minute = liters_per_minute
+        # Reports wait here until the hub has welcomed us. Kept across reconnects; the
+        # hub ignores repeats, so resending after a half-delivered flush is harmless.
+        self._outbox: deque[p.RunReport] = deque(maxlen=OUTBOX_SIZE)
+        self._outbox_task: asyncio.Task | None = None
+        self.status = AgentStatus()
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self._tasks: set[asyncio.Task] = set()
+        self._latest_state: p.PumpState | None = None
+        self._state_task: asyncio.Task | None = None
+        if pump:
+            pump.on_change = self._send_state
+            pump.on_run_finished = self._queue_report
+
+    def actions(self) -> list[p.ActionSpec]:
+        """The manifest. The hub builds the panel from this, so adding an action here adds a button."""
+        specs: list[p.ActionSpec] = []
+        if self.pump:
+            specs.append(p.ActionSpec(id="pump", label="⚡ {arg}s", args=list(self.buttons)))
+        if self.camera:
+            specs.append(p.ActionSpec(id="photo", label="📸 Photo"))
+        if self.pump:
+            specs += [
+                p.ActionSpec(id="pause", label="⏸ Pause", admin_only=True),
+                p.ActionSpec(id="resume", label="▶ Resume", admin_only=True),
+                p.ActionSpec(id="stop", label="⏹ Stop", admin_only=True),
+            ]
+        return specs
+
+    # ---- connection loop --------------------------------------------------
+
+    async def run_forever(self) -> None:
+        backoff = 1.0
+        async with aiohttp.ClientSession() as session:
+            while True:
+                try:
+                    async with session.ws_connect(self.url, heartbeat=HEARTBEAT_SECONDS) as ws:
+                        self._ws = ws
+                        self.status.connected = True
+                        self.status.last_error = ""
+                        self._log(f"Connected to {self.url}")
+                        backoff = 1.0
+                        await self._session(ws)
+                except (aiohttp.ClientError, OSError) as exc:
+                    error = str(exc) or type(exc).__name__
+                    if error != self.status.last_error:  # Say why once, not on every retry.
+                        logger.warning("Can't connect to the hub: %s", error)
+                    self.status.last_error = error
+                finally:
+                    was_connected = self.status.connected
+                    self._ws = None
+                    self.status.connected = False
+                    self.status.pairing_code = ""
+                    if self.pump:
+                        await self.pump.halt("Lost the hub connection. Pump stopped until it reconnects.")
+                    if was_connected:
+                        self._log("Disconnected from the hub.")
+                delay = backoff * random.uniform(0.8, 1.2)
+                logger.info("Reconnecting in %.1fs", delay)
+                await asyncio.sleep(delay)
+                backoff = min(backoff * 2, MAX_BACKOFF_SECONDS)
+
+    async def _session(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        hello = p.Hello(
+            token=self.tokens.load(), name=self.name, actions=self.actions(), liters_per_minute=self.liters_per_minute
+        )
+        await ws.send_str(p.dump(hello))
+        async for msg in ws:
+            if msg.type != aiohttp.WSMsgType.TEXT:
+                continue
+            try:
+                message = p.parse_hub_message(msg.data)
+            except ValidationError as exc:
+                logger.warning("Ignoring a bad message from the hub: %s", exc)
+                continue
+            await self._handle(ws, message)
+
+    async def _handle(self, ws, message) -> None:
+        match message:
+            case p.PairingCode(code=code, expires_in=expires_in):
+                self.status.paired = False
+                self.status.pairing_code = code
+                self._log(f"Pairing code {code}: send /pair {code} to the bot within {expires_in // 60} minutes.")
+                print(f"\n    Pair this device: send  /pair {code}  to the bot.\n", flush=True)
+            case p.Paired(token=token, device_id=device_id, owner=owner):
+                self.tokens.save(token, device_id)
+                self._ready(owner, f"Paired with {owner}.")
+            case p.Welcome(owner=owner):
+                self._ready(owner, f"Hub welcomed us back. Owner: {owner}.")
+            case p.Rejected(reason=reason, forget_token=forget):
+                self._log(f"Hub rejected us: {reason}")
+                if forget:
+                    self.tokens.clear()
+                    self.status.paired = False
+                await ws.close()
+            case p.Run():
+                task = asyncio.create_task(self._run(ws, message))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+
+    def _ready(self, owner: str, text: str) -> None:
+        self.status.paired = True
+        self.status.owner = owner
+        self.status.pairing_code = ""
+        self._log(text)
+        if self.pump:
+            self.pump.set_accepting(True)
+        self._send_state(self.pump.snapshot() if self.pump else None)
+        self._flush_outbox()
+
+    # ---- actions ----------------------------------------------------------
+
+    async def _run(self, ws, run: p.Run) -> None:
+        try:
+            result = await self._execute(run)
+        except Refused as exc:
+            result = p.Result(request_id=run.request_id, ok=False, message=str(exc), code=exc.code, data=exc.data)
+        except Exception as exc:
+            logger.exception("Action %s failed", run.action)
+            result = p.Result(request_id=run.request_id, ok=False, message=f"{run.action} failed: {exc}")
+        self._log(f"{run.requester.name}: {run.action} {run.arg or ''} -> {result.message}")
+        if not ws.closed:
+            await ws.send_str(p.dump(result))
+
+    async def _execute(self, run: p.Run) -> p.Result:
+        def ok(text: str, code: str, photo_b64: str | None = None, **data: str | int | float) -> p.Result:
+            return p.Result(request_id=run.request_id, ok=True, message=text, code=code, data=data, photo_b64=photo_b64)
+
+        match run.action:
+            case "pump" if self.pump:
+                try:
+                    seconds = float(run.arg or "")
+                except ValueError:
+                    raise Refused("Invalid duration.") from None
+                position = self.pump.enqueue(Entry(run.requester, seconds, run.note, list(run.contributors)))
+                return ok(f"Queued {seconds:g}s at position {position}.", "queued", seconds=seconds, position=position)
+            case "photo" if self.camera:
+                image = await self.camera.capture()
+                return ok("Photo taken.", "photo_taken", photo_b64=base64.b64encode(image).decode())
+            case "pause" if self.pump:
+                self.pump.pause()
+                return ok("Paused.", "paused")
+            case "resume" if self.pump:
+                self.pump.resume()
+                return ok("Resumed.", "resumed")
+            case "stop" if self.pump:
+                dropped = await self.pump.stop()
+                return ok(f"Stopped. Cleared {dropped} entries.", "stopped", cleared=dropped)
+        raise Refused(f"This device has no {run.action!r} action.")
+
+    # ---- helpers ----------------------------------------------------------
+
+    def _send_state(self, state: p.PumpState | None) -> None:
+        """Send the newest snapshot. Bursts of changes collapse to the latest, in order."""
+        ws = self._ws
+        if state is None or ws is None or ws.closed or not self.status.paired:
+            return
+        self._latest_state = state
+        if self._state_task is None or self._state_task.done():
+            self._state_task = asyncio.create_task(self._flush_state(ws))
+
+    async def _flush_state(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        while self._latest_state is not None and not ws.closed:
+            state, self._latest_state = self._latest_state, None
+            try:
+                await ws.send_str(p.dump(p.State(state=state)))
+            except (aiohttp.ClientError, ConnectionError):
+                return
+
+    def _queue_report(self, report: p.RunReport) -> None:
+        self._outbox.append(report)
+        self._flush_outbox()
+
+    def _flush_outbox(self) -> None:
+        ws = self._ws
+        if not self._outbox or ws is None or ws.closed or not self.status.paired:
+            return  # Sent after the next welcome.
+        if self._outbox_task is None or self._outbox_task.done():
+            self._outbox_task = asyncio.create_task(self._send_outbox(ws))
+
+    async def _send_outbox(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        while self._outbox and not ws.closed:
+            try:
+                await ws.send_str(p.dump(self._outbox[0]))
+            except (aiohttp.ClientError, ConnectionError):
+                return
+            self._outbox.popleft()
+
+    def _log(self, text: str) -> None:
+        logger.info(text)
+        self.status.log.appendleft(text)

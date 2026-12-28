@@ -1,6 +1,8 @@
 """Hub and agent over a real WebSocket, with a fake chat platform instead of Telegram."""
 
 import asyncio
+import time
+import types
 
 import pytest
 from aiohttp.test_utils import TestServer
@@ -232,6 +234,23 @@ async def test_pump_command_queues_a_run_with_a_message(system):
     assert long.startswith("Noted")
     await eventually(lambda: "1. @owner: 0.2s - " + "x" * 40 + "\n" in chat.panels["1"].text)
     assert "x" * 41 not in chat.panels["1"].text  # Trimmed to 40, as in v2.
+
+
+async def test_first_press_never_waits_even_just_after_boot(system, monkeypatch):
+    """time.monotonic() counts from boot, so on a fresh machine it can be smaller than the cooldown."""
+    import pumpomatic.hub.service as service_module
+
+    clock = [5.0]  # Five seconds after boot.
+    fake_time = types.SimpleNamespace(monotonic=lambda: clock[0], strftime=time.strftime, localtime=time.localtime)
+    monkeypatch.setattr(service_module, "time", fake_time)
+    service, chat, client, plug, devices = system
+    await pair(service, client)
+    await service.publish_panel(OWNER, CHAT)
+    service.press_cooldown = 60
+    assert (await service.pump(GUEST, CHAT, ["0.2"])).startswith("Noted")
+    assert "try again in 60s" in await service.pump(GUEST, CHAT, ["0.2"])
+    clock[0] += 61
+    assert (await service.pump(GUEST, CHAT, ["0.2"])).startswith("Noted")
 
 
 async def test_pump_command_refusals(system):

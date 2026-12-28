@@ -424,7 +424,9 @@ class Service:
         """Send one action to the pump, with the per-person cooldown. Shared by buttons and /pump."""
         key = (panel.id, who.platform, who.user_id)
         now = time.monotonic()
-        wait = self._last_press.get(key, 0) + self.press_cooldown - now
+        last = self._last_press.get(key)
+        # A first press never waits. (Not .get(key, 0): the monotonic clock starts near 0 at boot.)
+        wait = 0 if last is None else last + self.press_cooldown - now
         if wait > 0:
             return Toast(f"Patience, darling: try again in {wait:.0f}s." if wait >= 1 else "Patience, darling.")
         self._last_press[key] = now

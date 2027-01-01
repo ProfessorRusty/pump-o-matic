@@ -21,3 +21,6 @@ sessions/
 data/
 .env
 *.bak
+
+# Kiro specs and steering (local only)
+.kiro/

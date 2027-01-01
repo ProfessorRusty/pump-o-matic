@@ -104,7 +104,7 @@ async def test_hub_announces_the_pop_in_the_panel_chat_and_a_reset_reopens(syste
     await service.press(GUEST, token_for(chat.panels["1"], "⚡ 1s"))
     await eventually(lambda: any("popped" in t for t in chat.texts))
     text = next(t for t in chat.texts if "popped" in t)
-    assert text.startswith("💥 @guest has popped!") and "0.01 L" in text
+    assert text.startswith("💥 @guest has popped") and "0.01 L" in text
     await eventually(lambda: "Max volume reached" in chat.panels["1"].text)
     toast = await service.press(GUEST, token_for(chat.panels["1"], "⚡ 1s"))
     assert "popped" in toast.text

@@ -83,7 +83,7 @@ details.card[open]>summary{margin-bottom:.5rem}
 </style>
 </head>
 <body>
-<header><h1>Rusty's Pump-o-Matic</h1><p class="tagline">Professor Rusty's lab bench. Mind the tail.</p></header>
+<header><h1>Rusty's Pump-o-Matic</h1><p class="tagline">Professor Rusty's lab bench. Mind the tail, and keep your eyes on the gauge.</p></header>
 <main>
 <div id="banner-restarting" class="banner" role="status" hidden>Restarting with the new settings. This page updates on its own.</div>
 <div id="banner-reload-error" class="banner bad" role="alert" hidden></div>
@@ -119,7 +119,7 @@ details.card[open]>summary{margin-bottom:.5rem}
 </div>
 <div class="card wide" id="st-top"><h2>🏆 Top pumpers</h2>
 <ol id="st-top-list"></ol>
-<p class="muted" id="st-top-empty">The leaderboard's empty. Somebody has to go first, darling.</p>
+<p class="muted" id="st-top-empty">The leaderboard's empty. Somebody has to go first. Any volunteers for the experiment?</p>
 </div>
 <div class="card wide"><h2>Live queue</h2>
 <div class="nowbar" id="q-now"></div>
@@ -139,7 +139,7 @@ details.card[open]>summary{margin-bottom:.5rem}
 </section>
 
 <section id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-<div id="welcome" class="banner" hidden>Welcome to the lab, lab partner! Fill in the settings below and save. I'll connect to the hub after your first save.</div>
+<div id="welcome" class="banner" hidden>Fill in the settings below and save. I'll connect to the hub after your first save. Welcome to my lab, guinea pig. Hold still while I calibrate everything. 😏</div>
 <div id="config-errors" class="banner bad" role="alert" hidden></div>
 <div id="settings-form" class="card"><p class="muted">Loading...</p></div>
 </section>
@@ -536,7 +536,7 @@ details.card[open]>summary{margin-bottom:.5rem}
   }
   function pairedView(s, host) {
     host.appendChild(el("h2", null, "Paired"));
-    host.appendChild(el("p", "flavor", "You two are officially acquainted. 🦝"));
+    host.appendChild(el("p", "flavor", "Your pump is paired, and the experiment can begin. You two make a lovely pair. 🦝"));
     var dl = el("dl");
     dl.appendChild(el("dt", null, "Owner")); dl.appendChild(el("dd", null, s.owner || "unknown"));
     dl.appendChild(el("dt", null, "Agent name")); dl.appendChild(el("dd", null, s.name || "-"));
@@ -570,7 +570,7 @@ details.card[open]>summary{margin-bottom:.5rem}
       return;
     }
     if (!s.connected) {
-      host.appendChild(el("p", null, "Waiting for the hub... I'll keep knocking."));
+      host.appendChild(el("p", null, "Waiting for the hub. I'll keep knocking, patiently."));
       if (s.last_error) { host.appendChild(el("p", "err", "Last error: " + s.last_error)); }
       return;
     }
@@ -598,7 +598,7 @@ details.card[open]>summary{margin-bottom:.5rem}
     var nb = btn("Get a new code", expired ? "primary" : "", function () { post("/api/pairing/new-code"); });
     nb.disabled = busy; nb.style.margin = ".75rem 0";
     host.appendChild(nb);
-    host.appendChild(el("p", "flavor", "Time to introduce your pump to the bot. Pick your platform, lab partner."));
+    host.appendChild(el("p", "flavor", "Pick your platform and follow the steps below to introduce your pump to the bot. 🦝"));
     var grid = el("div", "pair-grid");
     var c = code || "CODE";
     grid.appendChild(steps("Telegram", [
@@ -681,7 +681,7 @@ details.card[open]>summary{margin-bottom:.5rem}
     var first = lastChat === -1;
     var stick = first || chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 40;
     chatEl.textContent = "";
-    if (!feed.length) { chatEl.appendChild(el("div", "msg system", "The bench is quiet. Nobody's queued for a puff yet, lab partner.")); }
+    if (!feed.length) { chatEl.appendChild(el("div", "msg system", "Nobody's queued yet. The bench is quiet, and the pressure is waiting.")); }
     feed.forEach(function (m) { chatEl.appendChild(line(m)); });
     lastChat = newest;
     if (stick) { chatEl.scrollTop = chatEl.scrollHeight; }
@@ -693,7 +693,7 @@ details.card[open]>summary{margin-bottom:.5rem}
     document.getElementById("st-stats-note").hidden = !!st;
     var empty = document.getElementById("st-top-empty");
     empty.hidden = !!(st && st.top.length);
-    empty.textContent = st ? "The leaderboard's empty. Somebody has to go first, darling." :
+    empty.textContent = st ? "The leaderboard's empty. Somebody has to go first. Any volunteers for the experiment?" :
       "The leaderboard lives on the hub. Connect and pair, and I'll fetch it.";
     list.textContent = "";
     (st ? st.top : []).forEach(function (t) {
@@ -723,7 +723,7 @@ details.card[open]>summary{margin-bottom:.5rem}
     if (resetWaiting !== null && s.stats && s.stats.since !== sinceBefore) {
       clearTimeout(resetWaiting);
       resetWaiting = null;
-      resetNote.textContent = "Stats reset.";
+      resetNote.textContent = "Stats reset. A clean bench for a fresh experiment.";
       resetBtn.disabled = !(s.connected && s.paired);
     }
   }
@@ -731,7 +731,7 @@ details.card[open]>summary{margin-bottom:.5rem}
   function renderAsk(s) {
     ask.hidden = askAnswered || !s.ask_reset;
     if (!ask.hidden && s.stats) {
-      document.getElementById("ask-reset-text").textContent = "Welcome back, lab partner. Since the last reset this pump has " +
+      document.getElementById("ask-reset-text").textContent = "Since the last reset this pump has " +
         s.stats.runs + " runs and " + s.stats.total_on + " on" + (s.stats.air_pumped ? " (" + s.stats.air_pumped + ")" : "") +
         ". Reset the stats and start fresh? This also resets them in the chats, and refills the max volume.";
     }

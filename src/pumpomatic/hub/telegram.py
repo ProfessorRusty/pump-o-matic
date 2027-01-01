@@ -41,46 +41,46 @@ Tap ⚡ to queue a run and 📸 for a closer look. One experiment at a time, str
 
 Tap Start and I'll walk you through it. Personally. 😏"""
 SHORT_DESCRIPTION = (
-    "Professor Rusty's lab is open. Run a real pump with your lab partners, watch it on a webcam, and make Top pumpers. 😉"
+    "Professor Rusty's lab is open. Run a real pump with your fellow menaces, watch it on a webcam, and make Top pumpers. 😉"
 )
 
 WELCOME = """\
-🦝 <b>Well, look who wandered into my lab.</b>
+🦝 <b>Ahh, a new guinea pig. Come in, and mind the pressure gauge.</b>
 
-Pull up a stool. I'm Professor Rusty, and this is pump-o-matic: a real pump that a whole group chat runs together, with a webcam so we can all admire the results.
+I'm Professor Rusty, and this is pump-o-matic: a real pump that a whole group chat runs together, with a webcam so we can all admire the results. Hold still{who}, and I'll walk you through today's experiment. 😏
 
 <b>Today's lesson</b>
-1. The pump's owner posts a control panel in a group chat. Think of it as our lab bench.
-2. Anyone in that group taps a ⚡ button to queue a run of that many seconds. Short and sweet, or long and steady: your call.
-3. Runs happen one at a time, in the order they were pressed. The panel shows who's on and who's waiting. Patience is a scientific virtue.
-4. Tap 📸 Photo for a fresh picture from the camera. Go on, have a look.
+1. The pump's owner posts a control panel in a group chat. That's our lab bench.
+2. Anyone in that group taps a ⚡ button to queue a run of that many seconds. Short and firm, or long and steady: your call.
+3. Runs happen one at a time, in the order they were pressed. The panel shows who's on and who's waiting. Patience builds pressure.
+4. Tap 📸 Photo for a fresh picture from the camera. Eyes on the results.
 
-<b>Lab rules</b> (strict, but fair)
+<b>Lab rules</b> (mine, so follow them)
 • You can have a few runs waiting at once. Hit the limit and you wait for one to finish, like everyone else.
-• Buttons have a short cooldown. Tapping faster won't impress anyone. Least of all me.
-• The owner can pause or stop the queue at any time. Safety first, darling.
-• Every second you pump counts toward Top pumpers. Send /stats in the group for the full leaderboard. I do love a high achiever.
-• For the record, the stats save your Telegram name and how long your runs lasted. Proper science keeps proper notes.
+• Buttons have a short cooldown. Tapping faster won't speed up the experiment.
+• The owner can pause or stop the queue at any time. Safety comes first.
+• Every second you pump counts toward Top pumpers. Send /stats in the group for the full leaderboard.
+• The stats save your Telegram name and how long your runs lasted. Proper science keeps proper notes.
 
 {owner_section}
 
-Questions? Send /help. My office hours are always open. 😉"""
+Questions? Send /help. My lab is always open. 😉"""
 
 OWNER_NEW = """\
 <b>Brought your own equipment?</b>
-How forward of you. I like it. Run the pump-o-matic agent on the computer next to your pump. It shows a pairing code: send <code>/pair CODE</code> here and we'll be properly introduced. Then send /panel in any group to put your apparatus on display."""
+Run the pump-o-matic agent on the computer next to your pump. It shows a pairing code: send <code>/pair CODE</code> here and we'll be properly introduced. Then send /panel in any group to put your apparatus on display. Bold of you, and I approve."""
 
 OWNER_EXISTING = """\
 <b>Your equipment</b>
 {devices}
-Send /panel in a group to put it to work. I'll be watching. 🧐"""
+Send /panel in a group to put it to work. I'll be watching the gauge. 🧐"""
 
 GROUP_START = """\
-🦝 Ah, a study group. Professor Rusty here; I run the pump controls in this chat. The pump's owner sends /panel to set up the bench, then anyone here can tap ⚡ to queue a run.
+🦝 Professor Rusty here; I run the pump controls in this chat. The pump's owner sends /panel to set up the bench, then anyone here can tap ⚡ to queue a run. Take your places, you menaces.
 <a href="https://t.me/{username}?start=welcome">Drop by my office</a> for the full lecture. 😉"""
 
 HELP = """\
-🦝 Professor Rusty's lab manual. This chat runs a real pump and webcam, and here's every command.
+🦝 Professor Rusty's lab manual. This chat runs a real pump and webcam. Here is every command, so pay attention.
 
 Owner, in a private chat with me:
 /pair CODE — link the agent showing CODE to your account
@@ -98,7 +98,7 @@ In any chat, including groups:
 /stats — total pump time and top pumpers for the pump in this chat
 /resetstats [NAME] — owner only: start the stats from zero
 
-Anyone can press pump and photo buttons. Pause, Resume and Stop are owner-only."""
+Anyone can press pump and photo buttons. Pause, Resume and Stop are owner-only. Class dismissed when I say so. 😏"""
 
 COMMANDS = [
     BotCommand("panel", "Set up the lab bench: post the controls here"),
@@ -141,14 +141,16 @@ def identity(user: User) -> Identity:
     return Identity("telegram", str(user.id), name)
 
 
-def welcome_text(devices: list[tuple[str, bool]]) -> str:
-    """The /start reply in a private chat. `devices` is the caller's (name, online) list."""
+def welcome_text(devices: list[tuple[str, bool]], name: str = "") -> str:
+    """The /start reply in a private chat. `devices` is the caller's (name, online) list.
+    `name` is the user's name for the flourish: used once, escaped for HTML."""
     if devices:
         lines = "\n".join(f"• {escape(name, quote=False)} — {'🟢 online' if online else '🔴 offline'}" for name, online in devices)
         owner = OWNER_EXISTING.format(devices=lines)
     else:
         owner = OWNER_NEW
-    return WELCOME.format(owner_section=owner)
+    who = f", {escape(name, quote=False)}" if name else ""
+    return WELCOME.format(owner_section=owner, who=who)
 
 
 def keyboard(view: PanelView) -> InlineKeyboardMarkup:
@@ -259,7 +261,7 @@ class TelegramAdapter:
             return
         if chat.type == ChatType.PRIVATE:
             logger.info("/start from %s, Telegram user id %s", identity(user).name, user.id)
-            text = welcome_text(self.service.device_summary(identity(user)))
+            text = welcome_text(self.service.device_summary(identity(user)), identity(user).name)
         else:
             text = GROUP_START.format(username=self.app.bot.username)
         await message.reply_text(text, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
@@ -273,7 +275,7 @@ class TelegramAdapter:
         if not message or not user or not chat:
             return
         if chat.type != ChatType.PRIVATE:
-            await message.reply_text("Let's take this somewhere private. 😏 Send /pair in a private chat with me, so nobody else sees your code.")
+            await message.reply_text("Send /pair in a private chat with me, so nobody else sees your code. Somewhere private. 😏")
             return
         code = context.args[0] if context.args else ""
         await message.reply_text(self.service.pair(identity(user), code))
@@ -283,7 +285,7 @@ class TelegramAdapter:
         if not message or not user or not chat:
             return
         if chat.type != ChatType.PRIVATE:
-            await message.reply_text("Link in a private chat with me. Whoever sees a link code can take over your pumps.")
+            await message.reply_text("Link in a private chat with me. Whoever sees a link code can take over your pumps, so keep it between us.")
             return
         code = context.args[0] if context.args else ""
         await message.reply_text(self.service.link(identity(user), code))
@@ -301,7 +303,7 @@ class TelegramAdapter:
         if not message or not user or not chat:
             return
         if chat.type != ChatType.PRIVATE:
-            await message.reply_text("Unpair in a private chat with me, lab partner. Message me directly and send /unpair there.")
+            await message.reply_text("Send /unpair in a private chat with me. Message me directly and we'll sort it out.")
             return
         name = " ".join(context.args or [])
         if name:

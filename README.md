@@ -1,5 +1,7 @@
 # pump-o-matic
 
+🦝 *Welcome to my lab, guinea pig. I'm Professor Rusty, and this is my pump-o-matic: a real pump that a whole chat runs together, with a webcam so we can all admire the results. Pay attention, and mind the gauge.*
+
 Control a pump and webcam from Telegram and Discord. Post a control panel into any chat so everyone in it can press buttons. The presses run on a small **agent** next to the hardware.
 
 ```
@@ -20,6 +22,8 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the protocol and phases, an
 
 ## Quick start (no hardware, no Telegram)
 
+*A dry run first. Every good experiment starts on paper.*
+
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.11+.
 
 ```sh
@@ -33,6 +37,8 @@ A new `agent.ini` points at the hosted hub. To use the local hub instead, set `u
 The agent prints a pairing code and shows it at http://127.0.0.1:8781. Both default to stub drivers: a fake plug that logs, and a test-pattern camera.
 
 ## With Telegram
+
+*Time to let the whole group chat play with my apparatus.*
 
 1. Create a bot with `/newbot` in [@BotFather](https://t.me/botfather). Put the token in `hub.ini` under `TELEGRAM.bot_token`.
 2. `uv run pumpomatic-hub`
@@ -60,6 +66,8 @@ Anyone can press the pump and photo buttons. Pause, Resume and Stop are for the 
 
 ## With Discord
 
+*Another audience for the experiment? Ambitious. I approve.*
+
 Telegram and Discord can run side by side from one hub. Each turns on when its token is set.
 
 1. In the [Discord Developer Portal](https://discord.com/developers/applications), create an application. Under **Bot**, reset and copy the token. It needs no privileged intents.
@@ -76,6 +84,8 @@ The commands are the same as on Telegram, as slash commands. The differences:
 `/link` connects your Telegram and Discord accounts: send `/link` on one platform, then `/link CODE` on the other within 10 minutes. After that your pumps and owner buttons work from both, a pump's panels on both platforms update together, and you count as one person on Top pumpers and for the queue limit.
 
 ## Real hardware
+
+*Now for the real apparatus. Hold still while I check the connections.*
 
 In `agent.ini`, set `PLUG.driver = kasa` (with `ip`, plus `username`/`password` if your model needs them) or `PLUG.driver = tuya` for Geeni and other Tuya plugs (with `device_id` and `local_key` from the tinytuya wizard; see [AGENT_SETUP_TUYA.md](AGENT_SETUP_TUYA.md)). Set `WEBCAM.driver = opencv` with the camera `port`. The Kasa and webcam drivers are ported from the original bot; the Tuya driver is new. None has been run against hardware in this repo yet.
 

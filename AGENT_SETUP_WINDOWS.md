@@ -1,6 +1,6 @@
 # Setting up a pump-o-matic agent on Windows
 
-🦝 *Ah, a new lab partner with their own equipment. Professor Rusty here. Follow along step by step, and we'll have your apparatus on the bench before the coffee cools.*
+🦝 *Ah, a new guinea pig with their own equipment. Professor Rusty here. Follow along step by step, and we'll have your apparatus on the bench before the coffee cools.*
 
 The **agent** is the small program that runs on a computer next to your pump and webcam. It connects out to the pump-o-matic hub over the internet. When people press buttons in Telegram or Discord, the hub passes the press to your agent, and the agent switches your plug and takes photos.
 
@@ -71,7 +71,7 @@ Open that address in your browser. It opens on the **Settings** tab with a welco
 
 ## 4. Fill in your settings
 
-*The paperwork. I know, darling, but sloppy notes make for sloppy science. Happily, you now get a proper form, and it scolds you before you make a mess.*
+*The paperwork. I know, but sloppy notes make for sloppy science. Happily, you now get a proper form, and it scolds you before you make a mess.*
 
 On the **Settings** tab, every setting has a label and a line of help, grouped under the same names as in `agent.ini`. Change what you need, then press **Save**.
 
@@ -143,7 +143,7 @@ max_volume_unit = liters
 | `max_volume` | Optional. Once the pump has moved this much air since the stats were last reset, it stops taking requests and the bot tells every chat with a panel who popped it. The run that reaches the limit stops at the limit. `0` or blank turns it off. Only works when `liters_per_minute` is set. |
 | `max_volume_unit` | `liters` or `gallons`, for `max_volume` |
 
-*Know your limits, lab partner. Balloons certainly do.*
+*Know your limits. Balloons certainly do.*
 
 ### Webcam
 
@@ -224,7 +224,7 @@ To move the pump to a different account, press **Forget pairing** on the Pairing
 
 ## 7. Post your controls
 
-*Now put your apparatus on display. Go on, your lab partners are waiting.*
+*Now put your apparatus on display. Go on, the menaces are waiting.*
 
 In any Telegram group after adding the bot to it, or any channel in a Discord server that has the bot, send:
 
@@ -249,7 +249,7 @@ On Discord, `/pump` has a `device` option instead of `@owner` and replies: start
 
 ### Using both Telegram and Discord
 
-*Pumping on both? Ambitious. I like that in a lab partner. Link them, and I'll keep one set of notes on you.*
+*Pumping on both? Ambitious. I like that in an overachiever. Link them, and I'll keep one set of notes on you.*
 
 Link your two accounts once, and your pumps, owner buttons and stats work from both. Your runs count once toward the per-person queue limit, and once on Top pumpers.
 

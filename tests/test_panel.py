@@ -41,7 +41,7 @@ def test_render_shows_pause_or_resume():
     assert labels(running) == [["⚡ 2s", "⚡ 5s", "⚡ 10s"], ["📸 Photo", "↻ Refresh"], ["⏸ Pause", "⏹ Stop"]]
     paused = render_panel("x", "Pump", True, controls, p.PumpState(accepting=True, paused=True))
     assert labels(paused)[-1] == ["▶ Resume", "⏹ Stop"]
-    assert "Experiment paused" in paused.text
+    assert "Experiment paused. The current run finishes" in paused.text
 
 
 def test_render_online_before_first_state():

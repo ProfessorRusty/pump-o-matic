@@ -22,7 +22,9 @@ Add each change under **Unreleased** as you make it. To release, see [Releases](
 - **Reset on start:** when the agent starts and the hub has stats for it, the Status tab asks whether to reset them or keep them.
 - **Volume per pumper:** Top pumpers on the panels, in `/stats` and on the agent page now show how much air each person pumped, in liters and gallons, next to their time. Shown when the pump's flow rate is set.
 
+- **Voice guide:** added `docs/VOICE.md`, which describes Professor Rusty's voice and how to write in it.
 ### Changed
+- **Rusty's voice refresh:** the bot now speaks in a new Rusty voice across Telegram, Discord, result wording, the agent page and the docs. There is no protocol change and no `agent.ini` change, so deploying the Hub alone ships it. Rusty may call you a fond insult from a short list in `docs/VOICE.md` (for example "guinea pig" or "menace").
 
 - The agent page is titled "Rusty's Pump-o-Matic" rather than the pump's name, and picks up Professor Rusty's voice in its welcome, empty states, pairing steps and confirmations. Errors, warnings and settings help stay plain.
 - An `agent.ini` with invalid values no longer stops the agent. It opens the settings page with the errors showing and doesn't touch the plug or the hub until they're fixed.

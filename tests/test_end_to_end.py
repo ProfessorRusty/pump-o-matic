@@ -95,9 +95,9 @@ async def system(tmp_path):
 
 async def pair(service, client):
     await eventually(lambda: client.status.pairing_code)
-    assert service.pair(OWNER, "nope").startswith("Hmm, I don't know that code")
+    assert service.pair(OWNER, "nope").startswith("That code is unknown or has expired")
     reply = service.pair(OWNER, client.status.pairing_code.lower())  # Codes are case-insensitive.
-    assert "Delighted to meet" in reply
+    assert "is paired" in reply
     await eventually(lambda: client.status.paired)
 
 
@@ -111,12 +111,12 @@ async def test_pair_publish_press(system):
     view = chat.panels["1"]
 
     toast = await service.press(GUEST, token_for(view, "📸 Photo"))
-    assert toast.text == "Smile! 📸 Your photo's on its way."
+    assert toast.text == "Photo taken, and it's on its way. Smile for the lab! 📸"
     await eventually(lambda: chat.photos)
     assert chat.photos[0][1].startswith(b"\x89PNG") and "@guest" in chat.photos[0][2]
 
     toast = await service.press(GUEST, token_for(view, "⚡ 0.2s"))
-    assert "Noted" in toast.text
+    assert "Locked in" in toast.text
     await eventually(lambda: "on" in plug.history)
     await eventually(lambda: "@guest" in chat.panels["1"].text)  # The panel shows the queue.
     await eventually(lambda: not plug.is_on and plug.history[-1] == "off")
@@ -202,7 +202,7 @@ async def test_only_listed_owners_can_pair(system):
     refusal = service.pair(GUEST, client.status.pairing_code)
     assert "only pairs pumps for its owners" in refusal and GUEST.user_id in refusal  # Tells them their id.
     assert not client.status.paired  # The code is still usable by a real owner.
-    assert "Delighted to meet" in service.pair(OWNER, client.status.pairing_code)
+    assert "is paired" in service.pair(OWNER, client.status.pairing_code)
 
 
 async def test_unpaired_agents_are_capped(system, monkeypatch):
@@ -225,13 +225,13 @@ async def test_pump_command_queues_a_run_with_a_message(system):
     await service.publish_panel(OWNER, CHAT)
 
     reply = await service.pump(GUEST, CHAT, ["0.2", "here", "we\n", "go"])
-    assert reply.startswith("Noted, darling: 0.2s")
+    assert reply.startswith("Locked in: 0.2s")
     await eventually(lambda: "@guest: 0.2s - here we go" in chat.panels["1"].text)
     await eventually(lambda: plug.history.count("on") == 1 and not plug.is_on)
 
     await service.press(OWNER, token_for(chat.panels["1"], "⏸ Pause"))  # Keep the next run waiting.
     long = await service.pump(OWNER, CHAT, ["0.2", "x" * 60])
-    assert long.startswith("Noted")
+    assert long.startswith("Locked in")
     await eventually(lambda: "1. @owner: 0.2s - " + "x" * 40 + "\n" in chat.panels["1"].text)
     assert "x" * 41 not in chat.panels["1"].text  # Trimmed to 40, as in v2.
 
@@ -247,10 +247,10 @@ async def test_first_press_never_waits_even_just_after_boot(system, monkeypatch)
     await pair(service, client)
     await service.publish_panel(OWNER, CHAT)
     service.press_cooldown = 60
-    assert (await service.pump(GUEST, CHAT, ["0.2"])).startswith("Noted")
+    assert (await service.pump(GUEST, CHAT, ["0.2"])).startswith("Locked in")
     assert "try again in 60s" in await service.pump(GUEST, CHAT, ["0.2"])
     clock[0] += 61
-    assert (await service.pump(GUEST, CHAT, ["0.2"])).startswith("Noted")
+    assert (await service.pump(GUEST, CHAT, ["0.2"])).startswith("Locked in")
 
 
 async def test_pump_command_refusals(system):
@@ -264,7 +264,7 @@ async def test_pump_command_refusals(system):
     for odd in ("nan", "inf", "-1"):
         assert "at most 1" in await service.pump(GUEST, CHAT, [odd])
     service.press_cooldown = 60
-    assert (await service.pump(GUEST, CHAT, ["0.2"])).startswith("Noted")
+    assert (await service.pump(GUEST, CHAT, ["0.2"])).startswith("Locked in")
     assert "Patience" in await service.pump(GUEST, CHAT, ["0.2"])  # Shares the button cooldown.
     devices.disconnect(next(iter(devices._online)))
     await eventually(lambda: not devices._online)
@@ -301,12 +301,12 @@ async def test_pump_command_with_two_pumps_in_one_chat(system):
     assert "several here (Spare pump, Test pump)" in refusal and "/pump all" in refusal
 
     # Reply to a panel.
-    assert (await service.pump(GUEST, CHAT, ["0.2", "hi"], reply_to="1")).startswith("Noted")
+    assert (await service.pump(GUEST, CHAT, ["0.2", "hi"], reply_to="1")).startswith("Locked in")
     assert "Spare pump is offline" in await service.pump(GUEST, CHAT, ["0.2"], reply_to="99")
     assert "several here" in await service.pump(GUEST, CHAT, ["0.2"], reply_to="12345")  # Not a panel.
 
     # Target an owner.
-    assert (await service.pump(GUEST, CHAT, ["@OWNER", "0.2", "yo"])).startswith("Noted")  # Any case.
+    assert (await service.pump(GUEST, CHAT, ["@OWNER", "0.2", "yo"])).startswith("Locked in")  # Any case.
     assert "Spare pump is offline" in await service.pump(OWNER, CHAT, ["@guest", "0.2"])
     assert "@nobody has no pump in this chat" in await service.pump(GUEST, CHAT, ["@nobody", "0.2"])
     assert (await service.pump(GUEST, CHAT, ["@owner"])).startswith("Tell me how long")
@@ -314,7 +314,7 @@ async def test_pump_command_with_two_pumps_in_one_chat(system):
     # Every pump. Paused, so the run waits on the panel where we can see it.
     await service.press(OWNER, token_for(chat.panels["1"], "⏸ Pause"))
     everyone = await service.pump(OWNER, CHAT, ["all", "0.2", "together"])
-    assert "• Spare pump is offline." in everyone and "• Test pump: Noted, darling: 0.2s" in everyone
+    assert "• Spare pump is offline." in everyone and "• Test pump: Locked in: 0.2s" in everyone
     await eventually(lambda: "together" in chat.panels["1"].text)
 
 
@@ -375,7 +375,7 @@ async def test_a_linked_owner_may_pair_from_an_unlisted_platform(system):
     await eventually(lambda: client.status.pairing_code)
     assert "/link" in service.pair(OTHER_OWNER, client.status.pairing_code)  # Points at linking.
     service.link(OTHER_OWNER, link_code(service.link(OWNER)))
-    assert "Delighted to meet" in service.pair(OTHER_OWNER, client.status.pairing_code)
+    assert "is paired" in service.pair(OTHER_OWNER, client.status.pairing_code)
 
 
 async def test_runs_carry_the_account_so_linked_presses_count_once(system):
@@ -388,8 +388,8 @@ async def test_runs_carry_the_account_so_linked_presses_count_once(system):
     await service.publish_panel(OTHER_OWNER, OTHER_CHAT)
     await service.press(OWNER, token_for(chat.panels["1"], "⏸ Pause"))
     for _ in range(2):
-        assert "Noted" in (await service.press(OWNER, token_for(chat.panels["1"], "⚡ 1s"))).text
-    assert "Noted" in (await service.press(OTHER_OWNER, token_for(other.panels["1"], "⚡ 1s"))).text
+        assert "Locked in" in (await service.press(OWNER, token_for(chat.panels["1"], "⚡ 1s"))).text
+    assert "Locked in" in (await service.press(OTHER_OWNER, token_for(other.panels["1"], "⚡ 1s"))).text
     refused = await service.press(OTHER_OWNER, token_for(other.panels["1"], "⚡ 1s"))
     assert "You already have 3 in the queue" in refused.text  # max_per_user=3 across both platforms.
     keys = {entry.requester.key for entry in client.pump.snapshot().queue}
@@ -403,10 +403,10 @@ async def test_pump_on_picks_a_pump_by_id_or_name(system):
     await service.publish_panel(OWNER, CHAT)
     [(device_id, label)] = service.pump_choices("fake", CHAT)
     assert label == "Test pump (@owner)"  # Only one pump: no "all" choice.
-    assert (await service.pump_on(GUEST, CHAT, 0.2, "hi", device=device_id)).startswith("Noted")
+    assert (await service.pump_on(GUEST, CHAT, 0.2, "hi", device=device_id)).startswith("Locked in")
     service._last_press.clear()
-    assert (await service.pump_on(GUEST, CHAT, 0.2, device="test PUMP")).startswith("Noted")
+    assert (await service.pump_on(GUEST, CHAT, 0.2, device="test PUMP")).startswith("Locked in")
     service._last_press.clear()
     assert "pump called" in await service.pump_on(GUEST, CHAT, 0.2, device="nope")
-    assert (await service.pump_on(GUEST, CHAT, 0.2, device="all")).startswith("Noted")
+    assert (await service.pump_on(GUEST, CHAT, 0.2, device="all")).startswith("Locked in")
 

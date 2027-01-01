@@ -18,26 +18,26 @@ from pumpomatic.core import protocol as p
 logger = logging.getLogger(__name__)
 
 # Also the hub's own check in /pump, before a run reaches the agent.
-BAD_SECONDS = "That's outside my safety limits, darling: pick more than 0 and at most {max:g} seconds."
+BAD_SECONDS = "Pick more than 0 and at most {max:g} seconds. Those are the safety limits."
 
 # Posted in every chat with a panel for the pump, when a run reaches the max volume.
-POPPED = "💥 {name} has popped! That's all {limit} the lab can take. The pump rests until its owner resets the stats."
+POPPED = "💥 {name} has popped at {limit}, the most the lab can take. The pump rests until its owner resets the stats. Magnificent results."
 
 AGENT_RESULTS = {
     # Successes
-    "queued": "Noted, darling: {seconds:g}s, and you're number {position} in line.",
-    "photo_taken": "Smile! 📸 Your photo's on its way.",
-    "paused": "Experiment paused. The queue waits for you.",
-    "resumed": "Resumed. Back to work, lab partners.",
+    "queued": "Locked in: {seconds:g}s, and you're number {position} in line. Patience, you menace.",
+    "photo_taken": "Photo taken, and it's on its way. Smile for the lab! 📸",
+    "paused": "Paused. The queue waits until you resume. The experiment can spare a moment.",
+    "resumed": "Resumed. Back to work, you menaces.",
     "stopped": "Stopped, and the bench is cleared. Waiting runs dropped: {cleared}.",  # Number last: no plurals.
     # Refusals
     "limit_reached": (
-        "Greedy, are we? 😏 You already have {mine} in the queue, and the limit is {max}. "
-        "Try again when one finishes."
+        "You already have {mine} in the queue, and the limit is {max}. "
+        "Try again when one finishes. Greedy, are we? 😏"
     ),
-    "queue_full": "The queue is full to the brim. Try again in a little while.",
+    "queue_full": "The queue is full. Try again in a little while. The apparatus is at capacity.",
     "bad_seconds": BAD_SECONDS,
-    "popped": "It's popped, darling. 💥 No more air until the owner resets the stats.",
+    "popped": "This pump has popped, so it takes no more air until its owner resets the stats. 💥",
     "not_accepting": "{detail}",  # Plain on purpose: the reason can be a fault, e.g. switch-off not confirmed.
 }
 

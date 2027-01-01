@@ -93,7 +93,7 @@ class Service:
 
     def pair(self, who: Identity, code: str) -> str:
         if self._throttled(who):
-            return "Easy, lab partner. That's a lot of attempts. Wait a minute, then try again."
+            return "That's a lot of attempts. Wait a minute, then try again. Easy does it."
         if not self.may_pair(who):
             logger.info("Refused /pair from %s (%s %s): not in owner_ids", who.name, who.platform, who.user_id)
             return (
@@ -102,15 +102,18 @@ class Service:
                 f"user id, {who.user_id}, and ask them to add it."
             )
         if not code:
-            return "I'll need the code your agent shows, darling: /pair CODE"
+            return "I need the code your agent shows: /pair CODE"
         account = self.store.account_for(who)
         device = self.devices.claim(code, account, who.name)
         if device is None:
             return (
-                "Hmm, I don't know that code. It may have expired: codes only last "
-                f"{PAIRING_TTL / 60:.0f} minutes. Restart the agent for a fresh one."
+                "That code is unknown or has expired. Codes only last "
+                f"{PAIRING_TTL / 60:.0f} minutes. Restart the agent to get a fresh one, then send /pair CODE again."
             )
-        return f"🦝 Delighted to meet “{device.name}”. Send /panel in any chat to put it on the bench."
+        return (
+            f"🦝 “{device.name}” is paired. Send /panel in any chat to put it on the bench. "
+            f"Let's see how much pressure it can take. Hold still, {who.name}, you overachiever. 😏"
+        )
 
     def may_pair(self, who: Identity) -> bool:
         if not self.allowed_owners:
@@ -122,7 +125,11 @@ class Service:
     def list_devices(self, who: Identity) -> str:
         account = self.store.account_for(who, create=False)
         devices = self.store.devices_of(account) if account else []
-        lines = ["🦝 Your equipment:"] if devices else ["No equipment on the bench yet. Start the agent and send /pair CODE here."]
+        lines = (
+            [f"🦝 Your apparatus, {who.name}:"]
+            if devices
+            else ["Your bench is empty. Start the agent and send /pair CODE here, and I'll fill it with something fun. 🦝"]
+        )
         for device in devices:
             online = "🟢 online" if self.devices.is_online(device.id) else "🔴 offline"
             lines.append(f"• {device.name} — {online}")
@@ -149,9 +156,9 @@ class Service:
             self._link_codes[code] = LinkCode(account, who.platform, time.monotonic() + LINK_TTL)
             other = " or ".join(platform_name(p) for p in PLATFORM_NAMES if p != who.platform)
             return (
-                f"Two accounts, one lab partner. Your link code: {code}\n\n"
+                f"Your link code: {code}\n\n"
                 f"Within {LINK_TTL / 60:.0f} minutes, send /link {code} to me from your {other} account. "
-                "Keep it to yourself: whoever sends it gets control of your pumps."
+                "Keep it to yourself: whoever sends it gets control of your pumps. 🦝"
             )
 
         if self._throttled(who):
@@ -180,8 +187,8 @@ class Service:
         logger.info("Linked %s (%s %s) into account %d", who.name, who.platform, who.user_id, pending.account_id)
         everyone = " and ".join(f"{i.name} on {platform_name(i.platform)}" for i in self.store.identities_of(pending.account_id))
         return (
-            f"Linked. 🦝 {everyone} are now one account, and I'll keep one set of notes on you. "
-            "Your pumps, owner buttons and stats work from each."
+            f"Linked. {everyone} are now one account. "
+            "Your pumps, owner buttons and stats work from each. One set of lab notes, you overachiever. 🦝"
         )
 
     def unlink(self, who: Identity) -> str:
@@ -245,7 +252,7 @@ class Service:
         if not devices:
             return "You have no devices. Start the agent and send me /pair CODE privately."
         names = [d.name.lower() for d in devices]
-        lines, rows = ["Which piece of equipment leaves the lab, lab partner?"], []
+        lines, rows = ["Which piece of equipment leaves the lab?"], []
         for device in devices[:MAX_UNPAIR_BUTTONS]:
             tail = f" …{device.id[-4:]}" if names.count(device.name.lower()) > 1 else ""
             status = "🟢 online" if self.devices.is_online(device.id) else "⚫ offline"
@@ -334,7 +341,7 @@ class Service:
             return Toast("")
 
         if control.admin_only and self.store.account_for(who, create=False) != device.account_id:
-            return Toast("Hands off the controls, lab partner. Only the pump's owner can use that one. 😉", alert=True)
+            return Toast("Only the pump's owner can use that one. Hands off the controls. 😉", alert=True)
         return await self._dispatch(panel, device, who, control.action, control.arg)
 
     async def pump(self, who: Identity, chat_id: str, args: list[str], reply_to: str | None = None) -> str:
@@ -344,7 +351,7 @@ class Service:
         replies to, else the chat's only pump. With several pumps and nothing to go
         on, refuse: guessing would switch the wrong hardware.
         """
-        usage = "Tell me how long, darling: /pump [@owner | all] <seconds> [message], for example /pump 5 here we go"
+        usage = "Tell me how long: /pump [@owner | all] <seconds> [message], for example /pump 5 here we go"
         target = None
         if args and (args[0].lower() == "all" or args[0].startswith("@")):
             target, args = args[0].lower(), args[1:]
@@ -472,7 +479,7 @@ class Service:
         # A first press never waits. (Not .get(key, 0): the monotonic clock starts near 0 at boot.)
         wait = 0 if last is None else last + self.press_cooldown - now
         if wait > 0:
-            return Toast(f"Patience, darling: try again in {wait:.0f}s." if wait >= 1 else "Patience, darling.")
+            return Toast(f"Patience: try again in {wait:.0f}s." if wait >= 1 else "Patience.")
         self._last_press[key] = now
 
         account = self.store.account_for(who, create=False)

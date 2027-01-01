@@ -46,7 +46,7 @@ async def test_agents_that_do_not_ask_for_stats_get_none(tmp_path):
                 assert '"stats":false' in p.dump(hello).replace(" ", "")
                 await ws.send_str(json.dumps({k: v for k, v in json.loads(p.dump(hello)).items() if k != "stats"}))
                 code = json.loads((await ws.receive(timeout=3)).data)["code"]
-                assert "Delighted" in service.pair(OWNER, code)
+                assert "is paired" in service.pair(OWNER, code)
                 await ws.receive(timeout=3)  # paired
                 service.reset_stats(OWNER)
                 try:

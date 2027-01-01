@@ -12,7 +12,7 @@ This guide adds one step to the normal agent setup: getting your plug's **local 
 
 ## What you need
 
-*Inventory, darling. A phone, a plug and a little patience.*
+*Inventory. A phone, a plug and a little patience.*
 
 - The plug, plugged in near the pump, on the **same Wi-Fi network** as the agent's computer.
 - A phone with the **Smart Life** app, from the App Store or Google Play.
@@ -138,7 +138,7 @@ version = 3.3
 
 ## 6. Test it
 
-*Stand back, lab partner.*
+*Stand back, you menace.*
 
 Start the agent, as in the main guide. A working plug logs:
 

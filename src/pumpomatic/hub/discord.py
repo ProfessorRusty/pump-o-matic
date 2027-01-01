@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 MAX_RETRY_SECONDS = 60
 MAX_CONTENT = 2000  # Discord's message limit.
+MAX_NAME = 32  # Discord display names.
 MAX_ROWS = 5  # Discord allows at most 5 rows of components per message.
 MAX_CHOICES = 25  # Autocomplete limit.
 STYLES = {"arg": discord.ButtonStyle.primary, "plain": discord.ButtonStyle.secondary, "admin": discord.ButtonStyle.danger}
@@ -37,57 +38,56 @@ PERMISSIONS = discord.Permissions(
     view_channel=True, send_messages=True, send_messages_in_threads=True, attach_files=True, read_message_history=True
 )
 
-# The voice: Professor Rusty, a fat, furry raccoon who teaches science and technology.
-# Sly and flirty, but the facts stay accurate and the privacy line stays plain.
-# Same voice as the Telegram copy in telegram.py.
+# The voice: Professor Rusty, a fat raccoon and quirky mad scientist. Sly, flirty and playfully
+# dominant, PG-13. Facts come first and errors stay plain. See docs/VOICE.md.
 
 # The app's profile description (max 400 characters). Set at every hub start, so
 # edit it here rather than in the Developer Portal.
 DESCRIPTION = (
-    "Professor Rusty here, and welcome to my laboratory. 🦝 We study fluid dynamics the fun way: a real pump, "
-    "run by a whole server, with a webcam so nobody misses the results. Press ⚡ to queue a run and 📸 for a "
-    "closer look. One experiment at a time, strictly in order. Every second you pump goes on the Top pumpers "
-    "board. Type /help and I'll walk you through it. Personally. 😏"
+    "Professor Rusty's lab. 🦝 A real pump, run by a whole server, with a webcam so everyone can admire the "
+    "results. Press ⚡ to queue a run and 📸 for a closer look. One experiment at a time, in order, and every "
+    "second you pump goes on the Top pumpers board. Type /help, you menace, and I'll walk you through it. "
+    "Hold still. 😏"
 )
 
 # /help, first message. HELP follows as a second one: together they pass Discord's 2000 characters.
 WELCOME = """\
-🦝 **Well, look who wandered into my lab.**
-Pull up a stool. I'm Professor Rusty, and this is pump-o-matic: a real pump that a whole server runs together, with a webcam so we can all admire the results.
+🦝 **Ahh, a new guinea pig. Come in, and mind the pressure gauge.**
+I'm Professor Rusty, and this is pump-o-matic: a real pump that a whole server runs together, with a webcam to admire the results. Hold still{who}, and I'll walk you through it. 😏
 
 **Today's lesson**
-1. The pump's owner posts a control panel in a channel with `/panel`. Think of it as our lab bench.
-2. Anyone there presses a ⚡ button to queue a run of that many seconds, or uses `/pump` to attach a little message. I do enjoy a note.
-3. Runs happen one at a time, in the order they were pressed. The panel shows who's on and who's waiting. Patience is a scientific virtue.
-4. Press 📸 Photo for a fresh picture from the camera. Go on, have a look.
+1. The pump's owner posts a control panel with `/panel`.
+2. Anyone there presses a ⚡ button to queue that many seconds, or uses `/pump` with a message.
+3. Runs go one at a time, in order. The panel shows who's on and who's waiting.
+4. Press 📸 Photo for a fresh camera picture.
 
-**Lab rules** (strict, but fair)
-• You can have a few runs waiting at once. Hit the limit and you wait for one to finish, like everyone else.
-• Buttons have a short cooldown. Pressing faster won't impress anyone. Least of all me.
-• The owner can pause or stop the queue at any time. Safety first, darling.
-• Every second you pump counts toward Top pumpers: `/stats` shows the full board. 🎮 marks Discord pumpers, ✈️ Telegram ones.
-• For the record, the stats save your Discord display name and how long your runs lasted. Proper science keeps proper notes.
+**Lab rules**
+• You can have a few runs waiting at once. At the limit, wait for one to finish.
+• Buttons have a short cooldown.
+• The owner can pause or stop the queue at any time.
+• Every second you pump counts toward Top pumpers: `/stats` shows the board. 🎮 marks Discord pumpers, ✈️ Telegram ones.
+• Stats save your Discord display name and how long your runs lasted.
 
-**Brought your own equipment?** How forward of you. I like it. Run the pump-o-matic agent next to your pump, then send `/pair` with the code it shows; only you will see it. Already pumping with me on Telegram? Send `/link` and I'll keep one set of notes on you. 😉"""
+**Own apparatus?** Run the agent next to your pump, then send `/pair` with the code it shows; only you see it. On Telegram too? Send `/link` to merge stats. 😉"""
 
 # Posted once in the server's system channel when the bot is added.
 SERVER_GREETING = """\
-🦝 Ah, a new study group. Professor Rusty here; I run the pump controls on this server. A pump's owner sends `/panel` in a channel to set up the bench, then anyone there can press ⚡ to queue a run. Type `/help` for the full lecture. Privately, of course. 😉"""
+🦝 Ahh, a new lab! Professor Rusty here; I run the pump controls on this server. A pump's owner sends `/panel` in a channel to set up the bench, then anyone there can press ⚡ to queue a run. Type `/help` for the full lesson, you troublemakers. Privately, of course. 😉"""
 
 HELP = """\
-**The lab manual**, for quick reference:
+**The lab manual.** Pay attention, you menaces:
 
 **Owner** (my replies to these are only visible to you):
 `/pair CODE` — link the agent showing CODE to your account
 `/devices` — your devices and whether they are online
 `/unpair NAME` — remove a device
-`/link` — get a code to link your Telegram account, or `/link CODE` to redeem one from Telegram
-`/unlink` — split this Discord account from a linked Telegram one
+`/link` — get a code to link your Telegram account, or `/link CODE` to redeem one
+`/unlink` — split this account from a linked Telegram one
 
 **In any channel:**
 `/panel [NAME]` — post the controls here so everyone can use them
-`/pump SECONDS [MESSAGE] [DEVICE]` — queue a run with a message, e.g. `/pump 5 here we go`. With several pumps here, pick one with DEVICE, or choose all.
-`/stats` — total pump time and top pumpers for the pump in this channel
+`/pump SECONDS [MESSAGE] [DEVICE]` — queue a run, e.g. `/pump 5 here we go`. With several pumps, pick one with DEVICE, or all.
+`/stats` — total pump time and top pumpers here
 `/resetstats [NAME]` — owner only: start the stats from zero
 
 Anyone can press pump and photo buttons. Pause, Resume and Stop are owner-only."""
@@ -100,6 +100,22 @@ class DiscordStartupError(StartupError):
 def identity(user: discord.User | discord.Member) -> Identity:
     # The account-wide display name, not a per-server nickname: one name everywhere.
     return Identity("discord", str(user.id), user.global_name or user.name)
+
+
+def welcome_text(name: str = "") -> str:
+    """The /help intro. The name goes in the flourish once, escaped for markdown and mentions,
+    and cut to Discord's 32-character display name limit first."""
+    who = f", {safe_name(name)}" if name else ""
+    return WELCOME.format(who=who)
+
+
+def safe_name(name: str) -> str:
+    return discord.utils.escape_markdown(discord.utils.escape_mentions(name[:MAX_NAME]))
+
+
+def escape(text: str) -> str:
+    """Plain reply text: no markdown and no pings."""
+    return discord.utils.escape_markdown(discord.utils.escape_mentions(text))
 
 
 def panel_content(view: PanelView) -> str:
@@ -308,7 +324,7 @@ class DiscordAdapter:
             return wrap
 
         async def reply(interaction: discord.Interaction, text: str, *, private: bool) -> None:
-            text = discord.utils.escape_markdown(text)
+            text = escape(text)
             if interaction.response.is_done():
                 await interaction.followup.send(text, ephemeral=private)
             else:
@@ -316,7 +332,7 @@ class DiscordAdapter:
 
         @command("help", "The full lecture")
         async def help_(interaction: discord.Interaction) -> None:
-            await interaction.response.send_message(WELCOME, ephemeral=True)
+            await interaction.response.send_message(welcome_text(identity(interaction.user).name), ephemeral=True)
             await interaction.followup.send(HELP, ephemeral=True)
 
         @command("pair", "Introduce your agent with the code it shows")
@@ -363,7 +379,7 @@ class DiscordAdapter:
                 error = await service.publish_panel(identity(interaction.user), str(interaction.channel_id), name)
             except discord.Forbidden:
                 error = "I can't post in this channel. Give me View Channel, Send Messages and Attach Files here."
-            await reply(interaction, error or "The bench is set. Let the experiments begin. 🧪", private=True)
+            await reply(interaction, error or f"The bench is set. Eyes on the gauge, {identity(interaction.user).name}. 🧪", private=True)
 
         @command("pump", "Queue a run with a note")
         @app_commands.describe(

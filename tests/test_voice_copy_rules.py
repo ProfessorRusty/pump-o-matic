@@ -400,8 +400,8 @@ def test_static_messages_carry_no_name_slot_beyond_one():
 
 # ---- changelog --------------------------------------------------------------
 
-def test_changelog_records_voice_change_under_unreleased():
+def test_changelog_records_voice_change_after_0_1_0():
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    unreleased = text.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
-    assert "voice" in unreleased.lower()
-    assert "docs/VOICE.md" in unreleased
+    since_0_1_0 = text.split("## [Unreleased]", 1)[1].split("\n## [0.1.0]", 1)[0]
+    assert "voice" in since_0_1_0.lower()
+    assert "docs/VOICE.md" in since_0_1_0

@@ -1,6 +1,6 @@
 [project]
 name = "pump-o-matic"
-version = "0.1.0"
+version = "0.2.0"
 description = "Chat-controlled pump and webcam: a hub bot (Telegram and Discord) and a local agent that drives the hardware."
 readme = "README.md"
 requires-python = ">=3.11"

@@ -6,6 +6,8 @@ Add each change under **Unreleased** as you make it. To release, see [Releases](
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-01
+
 ### Added
 
 - **Agent settings page:** the agent's local page (`http://127.0.0.1:8781`) is now a small app with Status, Pairing and Settings tabs. It updates live and loads nothing from outside your computer.
@@ -49,4 +51,6 @@ The first release: a rewrite of the original `kasa-telegram-bot` v2 as a hub and
 - **Professor Rusty:** the bots' voice. The hub writes every reply, so agents send what happened (a result code with its numbers) and the hub words it. Agents from before result codes still work; their replies show in their own plain wording.
 - **Agent zip:** `packaging/build_agent_zip.sh` builds `pump-o-matic-agent.zip` and refuses to include config, tokens or databases. GitHub Actions runs the tests and builds the zip on every push, and attaches it to each release.
 
-[Unreleased]: https://github.com/ProfessorRusty/pump-o-matic/commits/main
+[Unreleased]: https://github.com/ProfessorRusty/pump-o-matic/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ProfessorRusty/pump-o-matic/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/ProfessorRusty/pump-o-matic/releases/tag/v0.1.0

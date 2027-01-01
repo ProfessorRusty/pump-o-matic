@@ -28,6 +28,8 @@ from pumpomatic.core.protocol import Contributor, PumpState, QueueItem, Requeste
 from .plug import Plug
 
 logger = logging.getLogger(__name__)
+POPPED_DETAIL = "Max volume reached. Reset the stats to pump again."
+VOLUME_SLACK = 0.05  # Seconds. Timer jitter mustn't leave a useless sliver of volume.
 OFF_RETRY_SECONDS = 5
 
 
@@ -64,6 +66,7 @@ class PumpQueue:
         max_queue: int = 512,
         on_change: Callable[[PumpState], None] | None = None,
         on_run_finished: Callable[[RunReport], None] | None = None,
+        volume_limit_seconds: float | None = None,
     ) -> None:
         self.plug = plug
         self.max_seconds = max_seconds
@@ -85,6 +88,13 @@ class PumpQueue:
         self._latched = False  # Set by a switch-off fault; cleared only by restarting.
         self._detail = "Waiting for the hub."
         self.total_on_seconds = 0.0
+        # Max volume, as seconds of pumping since the stats were last reset. None means no limit.
+        # used_seconds follows the hub's stats (set_used_seconds) and counts runs locally in between.
+        self.volume_limit_seconds = volume_limit_seconds
+        self.used_seconds = 0.0
+        self.on_popped: Callable[[Requester], None] | None = None
+        self._want_accepting = False  # What the hub connection asked for, before the volume limit.
+        self._want_detail = self._detail
 
     # ---- lifecycle --------------------------------------------------------
 
@@ -95,8 +105,8 @@ class PumpQueue:
         self._notify()
 
     async def close(self) -> None:
-        self._accepting = False
-        self._detail = "Shutting down."
+        self._accepting = self._want_accepting = False
+        self._detail = self._want_detail = "Shutting down."
         await self.stop()
         for task in (self._worker, self._fault_task):
             if task:
@@ -108,16 +118,42 @@ class PumpQueue:
             await self.plug.close()
 
     def set_accepting(self, accepting: bool, detail: str = "") -> None:
+        self._want_accepting, self._want_detail = accepting, detail
         if self._latched:
             return  # A fault needs a restart, not just a reconnect.
-        self._accepting = accepting
-        self._detail = detail
+        self._apply_accepting()
         self._notify()
+
+    @property
+    def popped(self) -> bool:
+        """Max volume reached: no new requests until the stats are reset."""
+        return self.volume_limit_seconds is not None and self.used_seconds >= self.volume_limit_seconds - VOLUME_SLACK
+
+    def remaining_seconds(self) -> float | None:
+        if self.volume_limit_seconds is None:
+            return None
+        return max(0.0, self.volume_limit_seconds - self.used_seconds)
+
+    def set_used_seconds(self, seconds: float) -> None:
+        """The hub's running total since the last reset. A reset (0) reopens a popped pump."""
+        self.used_seconds = max(0.0, seconds)
+        if not self._latched:
+            self._apply_accepting()
+        self._notify()
+
+    def _apply_accepting(self) -> None:
+        if self.popped:
+            self._accepting = False
+            self._detail = POPPED_DETAIL
+            self._waiting.clear()  # Nothing more can run until a reset.
+        else:
+            self._accepting, self._detail = self._want_accepting, self._want_detail
 
     async def halt(self, reason: str) -> int:
         """Stop everything and refuse new work. Used when the hub connection drops."""
         was_active = self._accepting or self._running is not None
-        self._accepting = False
+        self._accepting = self._want_accepting = False
+        self._want_detail = reason
         if not self._latched:
             self._detail = reason
         dropped = await self.stop()
@@ -129,6 +165,8 @@ class PumpQueue:
 
     def enqueue(self, entry: Entry) -> int:
         """Returns the 1-based position, counting the running entry."""
+        if self.popped and not self._latched:
+            raise Refused(POPPED_DETAIL, "popped")
         if not self._accepting:
             detail = self._detail or "The pump is not accepting requests right now."
             raise Refused(detail, "not_accepting", detail=detail)
@@ -220,8 +258,13 @@ class PumpQueue:
             started = time.monotonic()
             self._plug_state = "on"
             self._notify()
-            logger.info("Pump ON for %gs (%s)", entry.seconds, entry.requester.name)
-            await asyncio.sleep(entry.seconds)
+            seconds = entry.seconds
+            remaining = self.remaining_seconds()
+            if remaining is not None and remaining < seconds:
+                seconds = remaining  # Stop exactly at the max volume.
+                logger.info("Run trimmed to %.1fs to stay within the max volume", seconds)
+            logger.info("Pump ON for %gs (%s)", seconds, entry.requester.name)
+            await asyncio.sleep(seconds)
             outcome = "finished"
         except asyncio.CancelledError:
             outcome = "stopped"
@@ -233,7 +276,23 @@ class PumpQueue:
                 ran = time.monotonic() - started  # Until switch-off was confirmed or gave up.
                 self.total_on_seconds += ran
                 self._report(entry, ran, outcome)
+                self._count_volume(entry, ran)
             logger.info("Pump OFF (%s)", entry.requester.name)
+
+    def _count_volume(self, entry: Entry, ran: float) -> None:
+        if self.volume_limit_seconds is None:
+            return
+        was_popped = self.popped
+        self.used_seconds += ran  # The hub's next stats update replaces this with its own total.
+        if self.popped and not was_popped:
+            logger.warning("Max volume reached on %s's run. Not taking requests until the stats are reset.", entry.requester.name)
+            if not self._latched:
+                self._apply_accepting()
+            if self.on_popped:
+                try:
+                    self.on_popped(entry.requester)
+                except Exception:
+                    logger.exception("Could not report reaching the max volume")
 
     def _report(self, entry: Entry, ran: float, outcome: str) -> None:
         if not self.on_run_finished:

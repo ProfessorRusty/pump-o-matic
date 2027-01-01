@@ -14,12 +14,20 @@ Add each change under **Unreleased** as you make it. To release, see [Releases](
 - **Guided pairing:** the Pairing tab shows the code in large type, a copy button for the `/pair CODE` command, a countdown, and steps for Telegram and Discord. An expired code can be replaced with one click. The tab switches to the owner's name once the hub confirms, and shows the hub's reason if it refuses. You can also forget a pairing, with a confirmation and a reminder to `/unpair`.
 - **First-run setup:** starting the agent with no `agent.ini` creates one and opens the settings page, rather than exiting. The first save moves you on to pairing.
 - **Unpair picker:** `/unpair` with no name shows a button for each device, so you can remove the one you mean. Devices with the same name get an id tail on their buttons (and in the list) to tell them apart, and a button removes that exact device. Only the device's owner can press it. `/unpair NAME` still works. On Discord the `name` option is now optional, and the picker is private.
+- **Live queue:** the Status tab shows who is pumping now and who is waiting, with a chat-style feed of each request (name, seconds and their message), finished runs, and pause, resume and stop. It's kept in memory, so it starts empty when the agent restarts.
+- **Debug log:** the old Recent activity list is now a collapsed Debug log. Open it for a terminal-style view of the agent's own log lines at debug level, including the messages sent to and from the hub. It shows the newest 1000 lines, scrolls with the newest unless you scroll up, and loads nothing until you open it. Tokens, passwords and Tuya keys are masked.
+- **Hub stats on the agent page:** the Pump card now shows the same totals as `/stats` in the chats: total on time and air pumped (when the pump's flow is set). A separate Top pumpers card lists the top 10, named as they are in the bots. The hub sends them when the agent connects, after each recorded run and after `/resetstats`, and only to agents that ask, so older agents keep working. Update the hub first.
+- **Reset stats from the agent:** a Reset stats button on the Pump card, with a confirmation. It does the same as `/resetstats` in the chats.
+- **Max volume:** an optional `PUMP.max_volume` setting, in liters or gallons (`PUMP.max_volume_unit`). Once the pump has moved that much air since the stats were last reset, it stops taking requests. The run that reaches the limit is cut short at the limit and the rest of the queue is dropped. The bot announces it in every chat with a panel, naming whoever popped it. Resetting the stats, from the chats or the agent, opens the pump again. Ignored unless `liters_per_minute` is set.
+- **Reset on start:** when the agent starts and the hub has stats for it, the Status tab asks whether to reset them or keep them.
+- **Volume per pumper:** Top pumpers on the panels, in `/stats` and on the agent page now show how much air each person pumped, in liters and gallons, next to their time. Shown when the pump's flow rate is set.
 
 ### Changed
 
+- The agent page is titled "Rusty's Pump-o-Matic" rather than the pump's name, and picks up Professor Rusty's voice in its welcome, empty states, pairing steps and confirmations. Errors, warnings and settings help stay plain.
 - An `agent.ini` with invalid values no longer stops the agent. It opens the settings page with the errors showing and doesn't touch the plug or the hub until they're fixed.
 - The page only answers requests for `127.0.0.1` or `localhost`, and only from the page itself.
-- The agent prints the page's address when it starts, and still prints the pairing code in the terminal. The `agent.ini` keys and the hub protocol are unchanged.
+- The agent prints the page's address when it starts, and still prints the pairing code in the terminal. No `agent.ini` keys were renamed or removed, and the hub protocol stays at version 1. The new messages are optional, so older agents and hubs keep working.
 - Updated `AGENT_SETUP.md` and `AGENT_SETUP_WINDOWS.md` to match.
 - On Telegram, `/unpair` only works in a private chat with the bot, with or without a name. In a group the bot asks you to message it directly.
 

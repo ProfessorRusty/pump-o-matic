@@ -3,8 +3,8 @@
 The agent always dials out to the hub (ws://hub/agent), so a camera box behind NAT
 needs no open ports. Every frame is one JSON object with a "type" field.
 
-Agent -> hub: hello, result, state, run_report
-Hub -> agent: pairing_code, paired, welcome, rejected, run
+Agent -> hub: hello, result, state, run_report, reset_stats, popped
+Hub -> agent: pairing_code, paired, welcome, rejected, run, stats (only to agents that set hello.stats)
 
 Bump PROTOCOL_VERSION on any incompatible change.
 """
@@ -79,6 +79,7 @@ class Hello(BaseModel):
     name: str
     actions: list[ActionSpec]
     liters_per_minute: float | None = Field(default=None, gt=0)  # Pump flow, for "Air pumped".
+    stats: bool = False  # Set by agents that show the hub's stats. Hubs send StatsUpdate only to these.
 
 
 class Result(BaseModel):
@@ -167,21 +168,53 @@ class Run(BaseModel):
     contributors: list[Contributor] = []  # For burst mode: who added what.
 
 
-AgentMessage = Annotated[Hello | Result | State | RunReport, Field(discriminator="type")]
+class StatsPumper(BaseModel):
+    name: str
+    seconds: float
+    platforms: list[str] = []
+
+
+class StatsUpdate(BaseModel):
+    """The same totals the chat panels show: sent on connect, and after each recorded run or stats reset."""
+
+    type: Literal["stats"] = "stats"
+    total_seconds: float = 0
+    runs: int = 0
+    liters_per_minute: float | None = None
+    since: float = 0  # Unix time of the last reset; 0 means never.
+    top: list[StatsPumper] = []
+
+
+class ResetStats(BaseModel):
+    """Start this device's stats from zero, like /resetstats in a chat. The hub answers with a StatsUpdate."""
+
+    type: Literal["reset_stats"] = "reset_stats"
+
+
+class Popped(BaseModel):
+    """The pump reached its max volume on this person's run and stopped taking requests.
+    Hubs that don't know this message log it and carry on."""
+
+    type: Literal["popped"] = "popped"
+    requester: Requester
+    limit_liters: float = Field(gt=0)
+
+
+AgentMessage = Annotated[Hello | Result | State | RunReport | ResetStats | Popped, Field(discriminator="type")]
 HubMessage = Annotated[
-    PairingCode | Paired | Welcome | Rejected | Run, Field(discriminator="type")
+    PairingCode | Paired | Welcome | Rejected | Run | StatsUpdate, Field(discriminator="type")
 ]
 
 _agent_adapter: TypeAdapter[AgentMessage] = TypeAdapter(AgentMessage)
 _hub_adapter: TypeAdapter[HubMessage] = TypeAdapter(HubMessage)
 
 
-def parse_agent_message(raw: str | bytes) -> Hello | Result | State | RunReport:
+def parse_agent_message(raw: str | bytes) -> Hello | Result | State | RunReport | ResetStats | Popped:
     """Raises pydantic.ValidationError on anything malformed."""
     return _agent_adapter.validate_json(raw)
 
 
-def parse_hub_message(raw: str | bytes) -> PairingCode | Paired | Welcome | Rejected | Run:
+def parse_hub_message(raw: str | bytes) -> PairingCode | Paired | Welcome | Rejected | Run | StatsUpdate:
     return _hub_adapter.validate_json(raw)
 
 

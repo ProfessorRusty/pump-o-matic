@@ -60,6 +60,11 @@ FIELDS: tuple[FieldSpec, ...] = (
               "Pause between one run finishing and the next starting.", "number"),
     FieldSpec("PUMP", "liters_per_minute", "Pump flow (liters per minute)",
               "Pump flow, for the \"Air pumped\" stat. 0 hides it.", "number"),
+    FieldSpec("PUMP", "max_volume", "Max volume",
+              "Stop taking requests once this much air has been pumped since the stats were last reset. "
+              "0 or blank turns it off. Needs the pump flow to be set.", "number"),
+    FieldSpec("PUMP", "max_volume_unit", "Max volume unit",
+              "Whether max volume is in liters or gallons.", "choice", choices=("liters", "gallons")),
     FieldSpec("WEBCAM", "driver", "Camera driver",
               "stub (test pattern), opencv or none.", "choice", choices=("stub", "opencv", "none")),
     FieldSpec("WEBCAM", "port", "Camera number",

@@ -110,8 +110,17 @@ def format_duration(seconds: float) -> str:
 
 
 def format_volume(seconds: float, liters_per_minute: float) -> str:
-    liters = seconds / 60 * liters_per_minute
+    return format_liters(seconds / 60 * liters_per_minute)
+
+
+def format_liters(liters: float) -> str:
     return f"{liters:.2f} L ({liters / LITERS_PER_US_GALLON:.2f} gal)"
+
+
+def pumper_amount(seconds: float, liters_per_minute: float | None) -> str:
+    """On time, plus the air it moved when the pump's flow is known: "40s · 0.87 L (0.23 gal)"."""
+    duration = format_duration(seconds)
+    return f"{duration} · {format_volume(seconds, liters_per_minute)}" if liters_per_minute else duration
 
 
 def stats_lines(stats: Stats, top: int = TOP_PUMPERS) -> list[str]:
@@ -122,7 +131,10 @@ def stats_lines(stats: Stats, top: int = TOP_PUMPERS) -> list[str]:
     ranked = [pumper for pumper in stats.top[:top] if pumper.seconds > 0]
     if ranked:
         lines += ["", "🏆 Top pumpers"]
-        lines += [f"{rank}. {pumper.label}: {format_duration(pumper.seconds)}" for rank, pumper in enumerate(ranked, 1)]
+        lines += [
+            f"{rank}. {pumper.label}: {pumper_amount(pumper.seconds, stats.liters_per_minute)}"
+            for rank, pumper in enumerate(ranked, 1)
+        ]
     return lines
 
 

@@ -40,6 +40,7 @@ class Connection:
     name: str
     actions: list[p.ActionSpec]
     liters_per_minute: float | None = None
+    wants_stats: bool = False  # The agent asked for StatsUpdate messages.
     device_id: str | None = None  # Set once welcomed or paired.
     state: p.PumpState | None = None
     pending: dict[str, asyncio.Future[p.Result]] = field(default_factory=dict)
@@ -59,6 +60,8 @@ class DeviceHub:
         self._sockets: set[web.WebSocketResponse] = set()  # Every agent socket, paired or not.
         # Set by the Service.
         self.on_change: Callable[[str], None] = lambda device_id: None
+        self.on_stats_change: Callable[[str], None] = lambda device_id: None  # Totals changed, or the agent came online.
+        self.on_popped: Callable[[str, p.Popped], None] = lambda device_id, message: None
 
     # ---- queries ----------------------------------------------------------
 
@@ -98,6 +101,10 @@ class DeviceHub:
             del self._codes[code]
 
     # ---- requests ---------------------------------------------------------
+
+    def send_stats(self, conn: Connection, update: p.StatsUpdate) -> None:
+        if conn.wants_stats and not conn.ws.closed:
+            asyncio.create_task(conn.ws.send_str(p.dump(update)))
 
     async def send_run(self, device_id: str, run: p.Run) -> asyncio.Future[p.Result]:
         """Send an action. The returned future resolves with the agent's Result."""
@@ -163,7 +170,13 @@ class DeviceHub:
         if hello.protocol != p.PROTOCOL_VERSION:
             await ws.send_str(p.dump(p.Rejected(reason=f"Hub speaks protocol {p.PROTOCOL_VERSION}; update the agent.")))
             return None
-        conn = Connection(ws=ws, name=hello.name[:64], actions=hello.actions, liters_per_minute=hello.liters_per_minute)
+        conn = Connection(
+            ws=ws,
+            name=hello.name[:64],
+            actions=hello.actions,
+            liters_per_minute=hello.liters_per_minute,
+            wants_stats=hello.stats,
+        )
         if hello.token:
             device = self.store.device_by_token(hello.token)
             if device is None:
@@ -194,17 +207,29 @@ class DeviceHub:
         self._online[device.id] = conn
         logger.info("Device %s (%s) online", device.id, conn.name)
         self.on_change(device.id)
+        self.on_stats_change(device.id)
 
-    def _message(self, conn: Connection, message: p.Hello | p.Result | p.State | p.RunReport) -> None:
+    def _message(
+        self, conn: Connection, message: p.Hello | p.Result | p.State | p.RunReport | p.ResetStats | p.Popped
+    ) -> None:
         if conn.device_id is None:
             return  # Not paired yet; only hello is meaningful.
         match message:
             case p.State(state=state):
                 conn.state = state
                 self.on_change(conn.device_id)
+            case p.Popped():
+                logger.info("Device %s reached its max volume on %s's run", conn.device_id, message.requester.name)
+                self.on_popped(conn.device_id, message)
+            case p.ResetStats():
+                self.store.reset_stats(conn.device_id)
+                logger.info("Device %s reset its stats", conn.device_id)
+                self.on_change(conn.device_id)
+                self.on_stats_change(conn.device_id)
             case p.RunReport():
                 if self.store.record_run(conn.device_id, message):
                     self.on_change(conn.device_id)  # Panels show the new totals.
+                    self.on_stats_change(conn.device_id)
             case p.Result(request_id=request_id):
                 future = conn.pending.pop(request_id, None)
                 if future and not future.done():

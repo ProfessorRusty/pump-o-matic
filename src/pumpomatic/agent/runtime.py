@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from pumpomatic.core.panel import LITERS_PER_US_GALLON
+
 from .camera import Camera, OpenCVCamera, StubCamera
 from .client import AgentClient
 from .plug import KasaPlug, Plug, StubPlug, TuyaPlug
@@ -36,6 +38,19 @@ class ReloadResult:
     error: str = ""
 
 
+def max_liters(s: AgentSettings) -> float | None:
+    """The max volume in liters. None when it is off, or when there is no flow rate to measure it by."""
+    if not s.max_volume or not s.liters_per_minute:
+        return None
+    return s.max_volume * (LITERS_PER_US_GALLON if s.max_volume_unit == "gallons" else 1)
+
+
+def volume_limit_seconds(s: AgentSettings) -> float | None:
+    """The max volume as seconds of pumping at the configured flow."""
+    liters = max_liters(s)
+    return liters / s.liters_per_minute * 60 if liters and s.liters_per_minute else None
+
+
 class Runtime:
     """mode: setup (no valid settings, nothing running), running, restarting (during reload), failed."""
 
@@ -47,6 +62,8 @@ class Runtime:
         self.first_run = False
         self.config_errors: dict[str, str] = {}
         self.reload_error = ""
+        # Ask once per start whether to reset the stats. Cleared by an answer or by any reset.
+        self.ask_reset = True
         self._pump: PumpQueue | None = None
         self._connection: asyncio.Task | None = None
         self._lock = asyncio.Lock()
@@ -124,6 +141,7 @@ class Runtime:
                 max_seconds=s.max_seconds,
                 max_per_user=s.max_user_in_queue,
                 gap_seconds=s.gap_seconds,
+                volume_limit_seconds=volume_limit_seconds(s),
             )
             self._pump = pump
             await pump.start()
@@ -137,6 +155,7 @@ class Runtime:
             camera=camera,
             buttons=s.buttons,
             liters_per_minute=s.liters_per_minute,
+            max_liters=max_liters(s),
         )
         self.settings = s
         self._connection = asyncio.create_task(self.client.run_forever(), name="hub-connection")

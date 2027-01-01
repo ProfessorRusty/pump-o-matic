@@ -129,6 +129,8 @@ max_seconds = 60
 max_user_in_queue = 3
 gap_seconds = 3
 liters_per_minute = 1.3
+max_volume = 0
+max_volume_unit = liters
 ```
 
 | Setting | What it does |
@@ -137,7 +139,11 @@ liters_per_minute = 1.3
 | `max_seconds` | The longest single run allowed, whatever is asked |
 | `max_user_in_queue` | How many runs one person can have waiting |
 | `gap_seconds` | Pause between one run ending and the next starting |
-| `liters_per_minute` | Your pump's flow, for the "Air pumped" stat. Set it to `0` to hide that stat. |
+| `liters_per_minute` | Your pump's flow, for the "Air pumped" stat and each top pumper's air. Set it to `0` to hide them. |
+| `max_volume` | Optional. Once the pump has moved this much air since the stats were last reset, it stops taking requests and the bot tells every chat with a panel who popped it. The run that reaches the limit stops at the limit. `0` or blank turns it off. Only works when `liters_per_minute` is set. |
+| `max_volume_unit` | `liters` or `gallons`, for `max_volume` |
+
+*Know your limits, lab partner. Balloons certainly do.*
 
 ### Webcam
 
@@ -155,12 +161,20 @@ resolution_height = 1080
 
 ### The settings page
 
+*My bench, your view. Everything the apparatus is up to, without squinting at a terminal.*
+
 ```ini
 [UI]
 port = 8781
 ```
 
-The agent serves this page at http://127.0.0.1:8781. **Status** shows whether you're connected, what the pump is doing and the recent activity. **Pairing** guides you through pairing. **Settings** is the form. Only your PC can open it. Set the port to `0` to turn it off; you'll then edit `agent.ini` by hand.
+The agent serves this page, **Rusty's Pump-o-Matic**, at http://127.0.0.1:8781. It has three tabs:
+
+- **Status** shows whether you're connected and what the pump is doing. The Pump card has your stats from the hub: total on time, air pumped, and how much of the max volume is used, with a **Reset stats** button. The **Top pumpers** card lists the top 10, with each person's time and air pumped. Below them are a live queue that reads like a chat (who queued what, with their messages) and a collapsed **Debug log** you can open for a terminal-style view of everything the agent is doing. When the agent starts and the hub has stats for it, the tab asks whether to reset them or keep them.
+- **Pairing** guides you through pairing.
+- **Settings** is the form.
+
+Only your PC can open it. Set the port to `0` to turn it off; you'll then edit `agent.ini` by hand.
 
 If `agent.ini` has a mistake when the agent starts, it doesn't give up. It opens the page on the default port with the Settings tab and the errors showing, and waits without touching the plug or the hub until you've fixed them.
 
@@ -225,9 +239,9 @@ If you have more than one pump, send `/panel Rusty's garage pump`. Everyone in t
 | `/devices` | Your pumps and whether they're online |
 | `/panel [name]` | Post the controls in this chat |
 | `/pump [@owner\|all] seconds [message]` | Queue a run with a short message, up to the longest button. With several pumps in a chat, name the owner, use `all`, or reply to a pump's panel. |
-| `/stats` | Total on time, air pumped and top pumpers |
-| `/resetstats [name]` | Start your pump's stats from zero |
-| `/unpair name` | Remove a pump from your account |
+| `/stats` | Total on time, air pumped and the top 10 pumpers, with each one's time and air pumped |
+| `/resetstats [name]` | Start your pump's stats from zero, which also refills the max volume. **Reset stats** on the agent's Status tab does the same. |
+| `/unpair [name]` | Remove a pump from your account. With no name, the bot shows a button for each of your pumps. On Telegram, send it in a private chat with the bot. |
 | `/link [CODE]` | Link your Telegram and Discord accounts (see below) |
 | `/unlink` | Split them again |
 
@@ -284,11 +298,13 @@ When the hub's admin sends a new zip:
 | Errors that start `Tuya plug:` or mention `PLUG.local_key` | See the troubleshooting table in [AGENT_SETUP_TUYA.md](AGENT_SETUP_TUYA.md). |
 | Panel says the plug is **FAULT** | The plug didn't confirm it switched off. **Check it by hand.** The agent keeps trying to switch it off but takes no new runs until you restart it. |
 | Buttons say "is offline" | The agent isn't running or can't reach the hub. Check its window or the Status tab. |
+| Panel says **Max volume reached** | The pump has moved its `max_volume` since the stats were last reset. Send `/resetstats`, or press **Reset stats** on the Status tab, to pump again. |
 
 ## What the agent shares with the hub
 
-- **Sent:** your pump's name, the buttons and limits from `[PUMP]`, the live queue (who's waiting and for how long), how long each run lasted, and photos, only when someone taps 📸.
+- **Sent:** your pump's name, the buttons and limits from `[PUMP]`, the live queue (who's waiting and for how long), how long each run lasted, photos (only when someone taps 📸), and who popped it when the pump reaches its max volume.
 - **Never sent:** your Kasa username and password, your Tuya plug's device ID and local key, your plug's IP address and your camera settings.
+- **Received:** your pump's stats, including the top pumpers' display names, shown on your settings page.
 
 The settings page is local too. It only answers requests for `127.0.0.1` or `localhost` from your own PC, and it never shows your passwords, keys or pairing token.
 
@@ -296,6 +312,6 @@ The settings page is local too. It only answers requests for `127.0.0.1` or `loc
 
 *Leaving so soon? The lab door is always open.*
 
-1. Send `/unpair name` to the bot.
+1. Send `/unpair` to the bot and press the pump's button, or send `/unpair name`. On Telegram, do this in a private chat with the bot.
 2. Press **Forget pairing** on the Pairing tab, or stop the agent and delete `agent-state.json`.
 3. To start over, run the agent again for a new pairing code. To remove it completely, delete the agent folder.

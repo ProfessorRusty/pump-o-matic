@@ -41,6 +41,11 @@ max_user_in_queue = 3
 gap_seconds = 3
 # Pump flow, for the "Air pumped" stat. 0 hides it.
 liters_per_minute = 1.3
+# Optional. Stop taking requests once this much air has been pumped since the stats
+# were last reset. 0 or blank turns it off. Ignored unless liters_per_minute is set.
+max_volume = 0
+# liters or gallons
+max_volume_unit = liters
 
 [WEBCAM]
 # stub (test pattern), opencv or none
@@ -71,6 +76,8 @@ class AgentSettings:
     max_user_in_queue: int
     gap_seconds: float
     liters_per_minute: float | None
+    max_volume: float | None  # In max_volume_unit. None when off.
+    max_volume_unit: str  # "liters" or "gallons"
     camera_driver: str
     camera_port: int
     camera_width: int
@@ -158,6 +165,10 @@ def collect_errors(config: ConfigParser) -> dict[str, str]:
     _number(config, "PUMP", "max_user_in_queue", 1, True, errors)
     _number(config, "PUMP", "gap_seconds", 0, False, errors)
     _number(config, "PUMP", "liters_per_minute", 0, False, errors)
+    if config.get("PUMP", "max_volume").strip():  # Blank means off.
+        _number(config, "PUMP", "max_volume", 0, False, errors)
+    if config.get("PUMP", "max_volume_unit").strip().lower() not in ("liters", "gallons"):
+        errors["PUMP.max_volume_unit"] = "PUMP.max_volume_unit must be liters or gallons."
     _number(config, "WEBCAM", "port", 0, True, errors)
     _number(config, "WEBCAM", "resolution_width", 1, True, errors)
     _number(config, "WEBCAM", "resolution_height", 1, True, errors)
@@ -172,6 +183,7 @@ def settings_from_config(config: ConfigParser, path: Path) -> AgentSettings:
         raise SettingsError(errors)
     get = config.get
     lpm = float(get("PUMP", "liters_per_minute").strip())
+    max_volume = float(get("PUMP", "max_volume").strip() or 0)
     return AgentSettings(
         hub_url=get("HUB", "url").strip(),
         name=get("HUB", "name").strip() or "My pump",
@@ -187,6 +199,8 @@ def settings_from_config(config: ConfigParser, path: Path) -> AgentSettings:
         max_user_in_queue=int(get("PUMP", "max_user_in_queue").strip()),
         gap_seconds=float(get("PUMP", "gap_seconds").strip()),
         liters_per_minute=lpm or None,
+        max_volume=max_volume or None,
+        max_volume_unit=get("PUMP", "max_volume_unit").strip().lower(),
         camera_driver=get("WEBCAM", "driver").strip().lower(),
         camera_port=int(get("WEBCAM", "port").strip()),
         camera_width=int(get("WEBCAM", "resolution_width").strip()),

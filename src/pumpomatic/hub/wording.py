@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 # Also the hub's own check in /pump, before a run reaches the agent.
 BAD_SECONDS = "That's outside my safety limits, darling: pick more than 0 and at most {max:g} seconds."
 
+# Posted in every chat with a panel for the pump, when a run reaches the max volume.
+POPPED = "💥 {name} has popped! That's all {limit} the lab can take. The pump rests until its owner resets the stats."
+
 AGENT_RESULTS = {
     # Successes
     "queued": "Noted, darling: {seconds:g}s, and you're number {position} in line.",
@@ -34,6 +37,7 @@ AGENT_RESULTS = {
     ),
     "queue_full": "The queue is full to the brim. Try again in a little while.",
     "bad_seconds": BAD_SECONDS,
+    "popped": "It's popped, darling. 💥 No more air until the owner resets the stats.",
     "not_accepting": "{detail}",  # Plain on purpose: the reason can be a fault, e.g. switch-off not confirmed.
 }
 

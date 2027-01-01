@@ -10,7 +10,10 @@ from pathlib import Path
 
 from aiohttp import web
 
+from pumpomatic.core.panel import Pumper, format_duration, format_liters, format_volume
+
 from .client import AgentStatus
+from .logbuffer import BUFFER, LogBuffer
 from .ini_edit import update_ini, write_atomic
 from .runtime import Runtime
 from .schema import FIELDS
@@ -116,11 +119,50 @@ def _config_from(merged: dict[str, str]) -> ConfigParser:
     return config
 
 
-def build_ui(runtime: Runtime, port: int | None = None) -> web.Application:
+def hub_stats(status: AgentStatus) -> dict | None:
+    """The hub's totals, worded and ranked the way the chat panels and /stats show them."""
+    s = status.stats
+    if s is None:
+        return None
+    top = [
+        {
+            "rank": rank,
+            "label": Pumper(t.name, t.seconds, tuple(t.platforms)).label,
+            "time": format_duration(t.seconds),
+            "volume": format_volume(t.seconds, s.liters_per_minute) if s.liters_per_minute else "",
+        }
+        for rank, t in enumerate((t for t in s.top if t.seconds > 0), 1)
+    ]
+    return {
+        "total_on": format_duration(s.total_seconds),
+        "air_pumped": format_volume(s.total_seconds, s.liters_per_minute) if s.liters_per_minute else "",
+        "runs": s.runs,
+        "since": s.since,
+        "top": top,
+    }
+
+
+def volume_status(client) -> dict | None:
+    """How much of the max volume is used. None when there is no limit."""
+    pump = client.pump if client else None
+    lpm = client.liters_per_minute if client else None
+    if pump is None or pump.volume_limit_seconds is None or not lpm:
+        return None
+    used = min(pump.used_seconds, pump.volume_limit_seconds)
+    return {
+        "limit": format_liters(pump.volume_limit_seconds / 60 * lpm),
+        "used": format_liters(used / 60 * lpm),
+        "percent": round(used / pump.volume_limit_seconds * 100, 1),
+        "popped": pump.popped,
+    }
+
+
+def build_ui(runtime: Runtime, port: int | None = None, logs: LogBuffer | None = None) -> web.Application:
     """Routes for the settings page. Serve with a TCPSite bound to UI_HOST only.
 
     `port` is optional; when omitted the guard uses the port of the accepted connection."""
     app = web.Application(middlewares=[make_guard(port)])
+    log_buffer = logs if logs is not None else BUFFER
 
     def config_path() -> Path:
         return runtime.config_path or Path("agent.ini")
@@ -150,8 +192,35 @@ def build_ui(runtime: Runtime, port: int | None = None) -> web.Application:
                 "config_errors": dict(runtime.config_errors),
                 "pump": pump,
                 "log": list(s.log),
+                "chat": list(s.chat),
+                "stats": hub_stats(s),
+                "ask_reset": bool(runtime.ask_reset and s.stats and s.stats.runs > 0 and s.paired),
+                "volume": volume_status(client),
             }
         )
+
+    def known_secrets() -> tuple[str, ...]:
+        """Every credential the agent holds, so the log can mask them wherever they turn up."""
+        found = []
+        if runtime.settings:
+            found += [runtime.settings.kasa_password, runtime.settings.tuya_local_key]
+        if runtime.client:
+            found.append(runtime.client.tokens.load() or "")
+        try:
+            config, _text = _stored_config(config_path())
+            stored = _stored_values(config)
+            found += [stored[f.name] for f in FIELDS if f.secret]
+        except Exception:  # An unreadable file has nothing to hide.
+            pass
+        return tuple(x for x in found if x)
+
+    async def logs_json(request: web.Request) -> web.Response:
+        try:
+            after = max(0, int(request.query.get("after", "0")))
+        except ValueError:
+            return web.json_response({"error": "after must be a whole number."}, status=400)
+        lines, last = log_buffer.since(after, known_secrets())
+        return web.json_response({"lines": lines, "last": last})
 
     async def get_settings(_: web.Request) -> web.Response:
         config, _text = _stored_config(config_path())
@@ -235,11 +304,32 @@ def build_ui(runtime: Runtime, port: int | None = None) -> web.Application:
         logger.info("Pairing forgotten from the settings page.")
         return web.json_response({"ok": True})
 
+    async def reset_stats(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or body.get("confirm") is not True:
+            return _reject(400, 'Send {"confirm": true} to reset the stats.')
+        client = runtime.client
+        if client is None or not await client.reset_stats():
+            return _reject(409, "Not connected to the hub as a paired pump.")
+        runtime.ask_reset = False
+        return web.json_response({"ok": True})
+
+    async def keep_stats(_: web.Request) -> web.Response:
+        """The answer to the start-up question was: keep them."""
+        runtime.ask_reset = False
+        return web.json_response({"ok": True})
+
     app.router.add_get("/", index)
     app.router.add_get("/status.json", status_json)
+    app.router.add_get("/api/logs", logs_json)
     app.router.add_get("/api/settings", get_settings)
     app.router.add_post("/api/settings/validate", validate)
     app.router.add_put("/api/settings", put_settings)
     app.router.add_post("/api/pairing/new-code", new_code)
     app.router.add_post("/api/pairing/forget", forget)
+    app.router.add_post("/api/stats/reset", reset_stats)
+    app.router.add_post("/api/stats/keep", keep_stats)
     return app

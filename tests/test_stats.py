@@ -87,10 +87,11 @@ def test_panel_shows_v2_style_stats():
         "Air pumped: 1.37 L (0.36 gal)",
         "",
         "🏆 Top pumpers",
-        "1. ✈️ @bob: 40s",
-        "2. 🎮✈️ @amy: 23s",
+        "1. ✈️ @bob: 40s · 0.87 L (0.23 gal)",
+        "2. 🎮✈️ @amy: 23s · 0.50 L (0.13 gal)",
     ]
     assert "Air pumped" not in "\n".join(stats_lines(Stats(total_seconds=5)))  # No flow rate set.
+    assert stats_lines(Stats(total_seconds=5, top=[Pumper("@bob", 5, ())]))[-1] == "1. @bob: 5s"  # No flow rate.
     assert "Top pumpers" in render_text("Pump", False, None, stats)  # Still shown while offline.
 
 

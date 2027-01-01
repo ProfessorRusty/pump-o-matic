@@ -28,6 +28,7 @@ def test_every_template_fits_what_the_agent_sends():
         "limit_reached": {"mine": 3, "max": 3},
         "queue_full": {},
         "bad_seconds": {"max": 60.0},
+        "popped": {},
         "not_accepting": {"detail": "Waiting for the hub."},
     }
     assert set(samples) == set(wording.AGENT_RESULTS)

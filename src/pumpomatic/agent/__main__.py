@@ -9,6 +9,7 @@ from configparser import ConfigParser, Error as ConfigError
 from dataclasses import dataclass, field
 from pathlib import Path
 from aiohttp import web
+from .logbuffer import install as install_log_buffer
 from .runtime import Runtime, build_camera, build_plug  # noqa: F401  (re-exported)
 from .settings import DEFAULT_INI, AgentSettings, SettingsError, ensure_ini, settings_from_config
 from .ui import build_ui
@@ -74,6 +75,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("agent.ini"))
     args = parser.parse_args()
     logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
+    install_log_buffer()  # The status page shows this, at DEBUG. The console stays at INFO.
     with contextlib.suppress(KeyboardInterrupt):
         asyncio.run(run(args.config))
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from pumpomatic.core import protocol as p
 
 from .camera import Camera
+from .logbuffer import redact_json
 from .pump import Entry, PumpQueue, Refused
 from .settings import TokenStore
 
@@ -23,6 +24,9 @@ logger = logging.getLogger(__name__)
 HEARTBEAT_SECONDS = 10  # A dead link is noticed within about two heartbeats.
 OUTBOX_SIZE = 1000  # Run reports kept while the hub is unreachable.
 MAX_BACKOFF_SECONDS = 30
+
+
+CHAT_LINES = 60
 
 
 @dataclass
@@ -37,6 +41,9 @@ class AgentStatus:
     rejected_reason: str = ""
     last_error: str = ""
     log: deque[str] = field(default_factory=lambda: deque(maxlen=50))
+    chat: deque[dict] = field(default_factory=lambda: deque(maxlen=CHAT_LINES))  # Live queue feed, oldest first.
+    chat_seq: int = 0
+    stats: p.StatsUpdate | None = None  # The hub's totals, as /stats shows them. None until the hub sends them.
 
 
 class AgentClient:
@@ -50,8 +57,10 @@ class AgentClient:
         camera: Camera | None,
         buttons: tuple[str, ...],
         liters_per_minute: float | None = None,
+        max_liters: float | None = None,
     ) -> None:
         self.url = url
+        self.max_liters = max_liters  # The max volume in liters, for the popped message. None when off.
         self.name = name
         self.tokens = tokens
         self.pump = pump
@@ -60,7 +69,7 @@ class AgentClient:
         self.liters_per_minute = liters_per_minute
         # Reports wait here until the hub has welcomed us. Kept across reconnects; the
         # hub ignores repeats, so resending after a half-delivered flush is harmless.
-        self._outbox: deque[p.RunReport] = deque(maxlen=OUTBOX_SIZE)
+        self._outbox: deque[p.RunReport | p.Popped] = deque(maxlen=OUTBOX_SIZE)
         self._outbox_task: asyncio.Task | None = None
         self.status = AgentStatus()
         self._ws: aiohttp.ClientWebSocketResponse | None = None
@@ -70,6 +79,7 @@ class AgentClient:
         if pump:
             pump.on_change = self._send_state
             pump.on_run_finished = self._queue_report
+            pump.on_popped = self._popped
 
     def actions(self) -> list[p.ActionSpec]:
         """The manifest. The hub builds the panel from this, so adding an action here adds a button."""
@@ -122,12 +132,17 @@ class AgentClient:
 
     async def _session(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         hello = p.Hello(
-            token=self.tokens.load(), name=self.name, actions=self.actions(), liters_per_minute=self.liters_per_minute
+            token=self.tokens.load(),
+            name=self.name,
+            actions=self.actions(),
+            liters_per_minute=self.liters_per_minute,
+            stats=True,
         )
-        await ws.send_str(p.dump(hello))
+        await self._send(ws, hello)
         async for msg in ws:
             if msg.type != aiohttp.WSMsgType.TEXT:
                 continue
+            logger.debug("hub -> agent %s", redact_json(msg.data))
             try:
                 message = p.parse_hub_message(msg.data)
             except ValidationError as exc:
@@ -147,6 +162,10 @@ class AgentClient:
             case p.Paired(token=token, device_id=device_id, owner=owner):
                 self.tokens.save(token, device_id)
                 self._ready(owner, f"Paired with {owner}.")
+            case p.StatsUpdate() as update:
+                self.status.stats = update
+                if self.pump:
+                    self.pump.set_used_seconds(update.total_seconds)
             case p.Welcome(owner=owner):
                 self._ready(owner, f"Hub welcomed us back. Owner: {owner}.")
             case p.Rejected(reason=reason, forget_token=forget):
@@ -202,7 +221,7 @@ class AgentClient:
             result = p.Result(request_id=run.request_id, ok=False, message=f"{run.action} failed: {exc}")
         self._log(f"{run.requester.name}: {run.action} {run.arg or ''} -> {result.message}")
         if not ws.closed:
-            await ws.send_str(p.dump(result))
+            await self._send(ws, result)
 
     async def _execute(self, run: p.Run) -> p.Result:
         def ok(text: str, code: str, photo_b64: str | None = None, **data: str | int | float) -> p.Result:
@@ -215,18 +234,22 @@ class AgentClient:
                 except ValueError:
                     raise Refused("Invalid duration.") from None
                 position = self.pump.enqueue(Entry(run.requester, seconds, run.note, list(run.contributors)))
+                self._chat("queued", run.note, requester=run.requester, seconds=seconds)
                 return ok(f"Queued {seconds:g}s at position {position}.", "queued", seconds=seconds, position=position)
             case "photo" if self.camera:
                 image = await self.camera.capture()
                 return ok("Photo taken.", "photo_taken", photo_b64=base64.b64encode(image).decode())
             case "pause" if self.pump:
                 self.pump.pause()
+                self._chat("system", f"{run.requester.name} paused the pump.")
                 return ok("Paused.", "paused")
             case "resume" if self.pump:
                 self.pump.resume()
+                self._chat("system", f"{run.requester.name} resumed the pump.")
                 return ok("Resumed.", "resumed")
             case "stop" if self.pump:
                 dropped = await self.pump.stop()
+                self._chat("system", f"{run.requester.name} stopped the pump and cleared {dropped} from the queue.")
                 return ok(f"Stopped. Cleared {dropped} entries.", "stopped", cleared=dropped)
         raise Refused(f"This device has no {run.action!r} action.")
 
@@ -245,13 +268,20 @@ class AgentClient:
         while self._latest_state is not None and not ws.closed:
             state, self._latest_state = self._latest_state, None
             try:
-                await ws.send_str(p.dump(p.State(state=state)))
+                await self._send(ws, p.State(state=state))
             except (aiohttp.ClientError, ConnectionError):
                 return
 
     def _queue_report(self, report: p.RunReport) -> None:
+        self._chat("done", report.outcome, requester=report.requester, seconds=report.ran_seconds)
         self._outbox.append(report)
         self._flush_outbox()
+
+    def _popped(self, requester: p.Requester) -> None:
+        self._chat("system", f"{requester.name} popped it! Max volume reached. Reset the stats to pump again.")
+        if self.max_liters:
+            self._outbox.append(p.Popped(requester=requester, limit_liters=self.max_liters))
+            self._flush_outbox()
 
     def _flush_outbox(self) -> None:
         ws = self._ws
@@ -263,10 +293,39 @@ class AgentClient:
     async def _send_outbox(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         while self._outbox and not ws.closed:
             try:
-                await ws.send_str(p.dump(self._outbox[0]))
+                await self._send(ws, self._outbox[0])
             except (aiohttp.ClientError, ConnectionError):
                 return
             self._outbox.popleft()
+
+    async def reset_stats(self) -> bool:
+        """Ask the hub to start this pump's stats from zero. False when there is no paired connection."""
+        ws = self._ws
+        if ws is None or ws.closed or not self.status.paired:
+            return False
+        await self._send(ws, p.ResetStats())
+        self._log("Asked the hub to reset the stats.")
+        return True
+
+    async def _send(self, ws: aiohttp.ClientWebSocketResponse, message) -> None:
+        raw = p.dump(message)
+        logger.debug("agent -> hub %s", redact_json(raw))
+        await ws.send_str(raw)
+
+    def _chat(self, kind: str, text: str = "", *, requester: p.Requester | None = None, seconds: float = 0.0) -> None:
+        """One line for the live queue feed: kind is queued, done, or system."""
+        self.status.chat_seq += 1
+        self.status.chat.append(
+            {
+                "seq": self.status.chat_seq,
+                "t": time.time(),
+                "kind": kind,
+                "name": requester.name if requester else "",
+                "platform": requester.platform if requester else "",
+                "seconds": seconds,
+                "text": text,
+            }
+        )
 
     def _log(self, text: str) -> None:
         logger.info(text)

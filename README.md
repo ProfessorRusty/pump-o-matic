@@ -45,14 +45,14 @@ The agent prints a pairing code and shows it at http://127.0.0.1:8781. Both defa
 | `/pair CODE` | private | Link the agent showing CODE to you |
 | `/devices` | any | Your devices and whether they're online |
 | `/panel [name]` | any | Post controls here. A new panel replaces the old one in that chat. |
-| `/unpair name` | any | Remove a device |
+| `/unpair [name]` | private on Telegram, any on Discord | Remove a device. Without a name: a button per device, so same-named pumps can be told apart. |
 | `/pump [@owner\|all] seconds [message]` | any | Queue a run with a message (up to 40 characters), up to the pump's longest button. With several pumps in a chat: name the owner, use `all`, or send it as a reply to a pump's panel. |
 | `/stats [name]` | any | Total on time, air pumped and top 10 pumpers for the device(s) with a panel in this chat |
-| `/resetstats [name]` | any | Owner only: count the stats from zero. Old runs stay in the database. |
+| `/resetstats [name]` | any | Owner only: count the stats from zero, which also refills the max volume. Old runs stay in the database. The agent's Status tab has the same button. |
 | `/link [CODE]` | private | Without a code: get one. With a code from the other platform: link the two accounts. |
 | `/unlink` | any | Split this account from the linked one. The pumps stay with the other. |
 
-Panels show the running stats, the same as v2: total on time, "Air pumped" (from `PUMP.liters_per_minute` in `agent.ini`) and the top 3 pumpers. Stats are kept per device in the hub's database, so they survive restarts. A run counts the time the plug was actually on, and its credit goes to whoever pressed. If the hub is unreachable when a run ends, the agent holds the report and sends it on reconnect.
+Panels show the running stats, the same as v2: total on time, "Air pumped" (from `PUMP.liters_per_minute` in `agent.ini`) and the top 3 pumpers, each with their time and the air they pumped. Stats are kept per device in the hub's database, so they survive restarts. A run counts the time the plug was actually on, and its credit goes to whoever pressed. If the hub is unreachable when a run ends, the agent holds the report and sends it on reconnect. The hub also sends the totals to the agent, which shows them on its page and uses them for the optional `PUMP.max_volume` limit.
 
 Each name on Top pumpers has an icon for where they pumped from: ✈️ Telegram, 🎮 Discord, or both once linked.
 

@@ -17,11 +17,20 @@ from dataclasses import dataclass
 
 from pumpomatic.core import protocol as p
 from pumpomatic.core.adapter import ChatAdapter, Identity, Toast
-from pumpomatic.core.panel import REFRESH, Button, PanelView, build_controls, decode_token, render_panel, stats_lines
+from pumpomatic.core.panel import (
+    REFRESH,
+    Button,
+    PanelView,
+    build_controls,
+    decode_token,
+    format_liters,
+    render_panel,
+    stats_lines,
+)
 
 from .devices import CODE_ALPHABET, PAIRING_TTL, DeviceHub, DeviceOffline
 from .store import Device, Panel, Store
-from .wording import BAD_SECONDS, result_text
+from .wording import BAD_SECONDS, POPPED, result_text
 
 logger = logging.getLogger(__name__)
 EDIT_GAP_SECONDS = 1.0  # Minimum pause between edits of one panel (Telegram and Discord rate limits).
@@ -74,6 +83,8 @@ class Service:
         self._tasks: set[asyncio.Task] = set()
         self._closing = False
         devices.on_change = self.device_changed
+        devices.on_stats_change = self.push_stats
+        devices.on_popped = self.popped
 
     def add_adapter(self, adapter: ChatAdapter) -> None:
         self.adapters[adapter.platform] = adapter
@@ -281,6 +292,7 @@ class Service:
             return error
         self.store.reset_stats(device.id)
         self.device_changed(device.id)
+        self.push_stats(device.id)
         return (
             f"A clean page in the lab notebook: stats for “{device.name}” now count from zero. "
             "Earlier runs are kept but no longer shown."
@@ -510,6 +522,39 @@ class Service:
             await adapter.send_photo(panel.chat_id, photo, f"📸 for {who.name}", reply_to=panel.message_id)
 
     # ---- panel refresh ----------------------------------------------------
+
+    def popped(self, device_id: str, message: p.Popped) -> None:
+        """Announce a max-volume pop in every chat with a panel for this pump, once per chat."""
+        text = POPPED.format(name=message.requester.name, limit=format_liters(message.limit_liters))
+        chats = {(panel.platform, panel.chat_id) for panel in self.store.open_panels(device_id)}
+        for platform, chat_id in sorted(chats):
+            adapter = self.adapters.get(platform)
+            if adapter:
+                self._spawn(self._announce(adapter, chat_id, text))
+
+    @staticmethod
+    async def _announce(adapter: ChatAdapter, chat_id: str, text: str) -> None:
+        try:
+            await adapter.send_text(chat_id, text)
+        except Exception:
+            logger.exception("Could not post the popped message in %s", chat_id)
+
+    def push_stats(self, device_id: str) -> None:
+        """Send the totals /stats shows to the agent, if it asked for them."""
+        conn = self.devices.connection(device_id)
+        if conn is None or not conn.wants_stats or self._closing:
+            return
+        stats = self.store.stats(device_id, top=STATS_TOP)
+        self.devices.send_stats(
+            conn,
+            p.StatsUpdate(
+                total_seconds=stats.total_seconds,
+                runs=stats.runs,
+                liters_per_minute=stats.liters_per_minute,
+                since=stats.since,
+                top=[p.StatsPumper(name=t.name, seconds=t.seconds, platforms=list(t.platforms)) for t in stats.top],
+            ),
+        )
 
     def device_changed(self, device_id: str) -> None:
         if self._closing:

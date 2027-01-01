@@ -61,17 +61,30 @@ To uninstall everything later, delete the folder.
 .venv\Scripts\pumpomatic-agent
 ```
 
-The first run creates **`agent.ini`** in the folder, then stops so you can fill it in. Open it with Notepad:
+The first run creates **`agent.ini`** in the folder, and keeps running. It prints the address of its settings page:
 
-```bat
-notepad agent.ini
+```
+Settings page: http://127.0.0.1:8781
 ```
 
-Keep that file private: it can hold your Kasa password or your Tuya plug's key.
+Open that address in your browser. It opens on the **Settings** tab with a welcome message, and nothing connects to the hub until you save. Keep `agent.ini` private: it can hold your Kasa password or your Tuya plug's key.
 
-## 4. Fill in `agent.ini`
+## 4. Fill in your settings
 
-*The paperwork. I know, darling, but sloppy notes make for sloppy science. Each setting is explained right where it lives.*
+*The paperwork. I know, darling, but sloppy notes make for sloppy science. Happily, you now get a proper form, and it scolds you before you make a mess.*
+
+On the **Settings** tab, every setting has a label and a line of help, grouped under the same names as in `agent.ini`. Change what you need, then press **Save**.
+
+- **Mistakes show up beside the field** as you type, and Save stays switched off until they're fixed.
+- **Fields you don't need are hidden.** Pick `kasa` or `tuya` as the plug driver and only that driver's fields appear.
+- **Buttons are a list of durations.** Add and remove the seconds you want.
+- **Passwords and keys are never shown.** A stored one says "set". Leave it alone to keep it, type a new one to replace it, or choose to clear it.
+- **Saving applies straight away.** The agent switches the plug off, restarts the plug, camera and hub connection, and tells you when the new settings are live. If something fails to start, it goes back to your old settings and shows you why. Your pairing is kept.
+- **The one exception is the page's own port.** A new `[UI] port` applies the next time you start the agent.
+
+After your first save, the page moves you on to the **Pairing** tab.
+
+Prefer Notepad? `agent.ini` still works exactly as before (`notepad agent.ini`, then restart the agent), and the form writes to the same file. It keeps your comments. Below is what each setting means.
 
 ### Hub
 
@@ -140,34 +153,34 @@ resolution_height = 1080
 - `port`: the camera number. `0` is usually the first webcam. On a laptop, `0` is often the built-in camera, so try `1` for a USB one.
 - Webcams must be allowed in Windows Settings → Privacy & security → **Camera**. Turn on "Let desktop apps access your camera".
 
-### Status page
+### The settings page
 
 ```ini
 [UI]
 port = 8781
 ```
 
-The agent serves a small status page at http://127.0.0.1:8781. It shows the pairing code, whether you're connected and what the pump is doing. Only your PC can open it. Set the port to `0` to turn it off.
+The agent serves this page at http://127.0.0.1:8781. **Status** shows whether you're connected, what the pump is doing and the recent activity. **Pairing** guides you through pairing. **Settings** is the form. Only your PC can open it. Set the port to `0` to turn it off; you'll then edit `agent.ini` by hand.
 
-Save `agent.ini` and close Notepad.
+If `agent.ini` has a mistake when the agent starts, it doesn't give up. It opens the page on the default port with the Settings tab and the errors showing, and waits without touching the plug or the hub until you've fixed them.
 
 ## 5. Start the agent
 
 *The moment of truth. Watch for your pairing code: it's shy and only sticks around for 10 minutes.*
 
-Double-click **`start-agent.bat`** in the agent folder, or run this in Command Prompt:
+If you've just saved your settings, the agent is already running, so skip to the **Pairing** tab. Otherwise double-click **`start-agent.bat`** in the agent folder, or run this in Command Prompt:
 
 ```bat
 .venv\Scripts\pumpomatic-agent
 ```
 
-The first time, it prints a pairing code, which also appears on the status page:
+While it's unpaired, the **Pairing** tab shows the code in large type, the exact command to send, and a countdown. Press **Copy** to put `/pair CODE` on your clipboard. The window still prints it too:
 
 ```
     Pair this device: send  /pair K88PG8  to the bot.
 ```
 
-The code is valid for 10 minutes. If it expires, restart the agent for a new one.
+The code is valid for 10 minutes. When it expires, the page says so. Press **Get a new code**, with no need to restart the agent. If the hub is unreachable, the tab says the agent is waiting and shows the last error.
 
 If **Windows Defender Firewall** asks about Python, allow it on **Private networks**. The agent needs that to find and talk to your plug.
 
@@ -177,7 +190,7 @@ If **Windows Defender Firewall** asks about Python, allow it on **Private networ
 
 *Time we were properly introduced. Keep that code between us.* 😉
 
-Pair from whichever platform you use. To use both, pair from one and link the other afterwards (see below).
+The Pairing tab lists these steps for Telegram and Discord too. Pair from whichever platform you use. To use both, pair from one and link the other afterwards (see below).
 
 **Telegram**
 
@@ -191,7 +204,9 @@ Pair from whichever platform you use. To use both, pair from one and link the ot
 
 If the bot says it only pairs pumps for its owners, it also tells you your user id on that platform. Send that id to the hub's admin. Once they've added you, pair again. If you're already an owner on the other platform, link your accounts instead; then you can pair from either.
 
-Once paired, the agent saves a token in `agent-state.json` and reconnects by itself from then on. Keep that file private. Anyone who has it could pose as your pump.
+Once paired, the agent saves a token in `agent-state.json` and reconnects by itself from then on. The Pairing tab switches to show your name as the owner within a few seconds, with no refresh. If the hub turns the pairing down, the tab shows its reason. Keep that file private. Anyone who has it could pose as your pump.
+
+To move the pump to a different account, press **Forget pairing** on the Pairing tab and confirm. The agent deletes its token and shows a new code. The hub still lists the pump, so also send `/unpair name` to the bot.
 
 ## 7. Post your controls
 
@@ -260,23 +275,27 @@ When the hub's admin sends a new zip:
 | `Can't connect to the hub: … 502` or connection refused | The hub is down or restarting. The agent reconnects once it's back. |
 | `Hub rejected us: Unknown device token. Pair again.` | The pump was removed with `/unpair`, or the hub lost its data. The agent shows a new pairing code; send it with `/pair CODE`. |
 | `Hub speaks protocol N; update the agent.` | Get the latest zip from the hub's admin and follow "Updating". |
+| The Pairing tab says the code expired | Press **Get a new code**. |
+| The page opens on Settings with red errors and nothing connects | `agent.ini` has an invalid value. Fix the marked fields and press Save. |
 | `Too many devices are waiting to pair` | Try again in a few minutes. |
 | `Set PLUG.ip to select a plug. Discovered: …` | More than one Kasa device answered. Copy the right address into `ip`. |
 | `Set PLUG.ip … Discovered: none` | No plug answered. Check that the plug is on the same network as the PC, and that the firewall allows Python on Private networks. Or put the plug's IP from the Kasa app into `ip`. |
 | `Could not open webcam 0` | Try `port = 1`. Close any other app using the camera, such as Teams, Zoom, OBS or the Camera app. Check the camera privacy setting in step 4. |
 | Errors that start `Tuya plug:` or mention `PLUG.local_key` | See the troubleshooting table in [AGENT_SETUP_TUYA.md](AGENT_SETUP_TUYA.md). |
 | Panel says the plug is **FAULT** | The plug didn't confirm it switched off. **Check it by hand.** The agent keeps trying to switch it off but takes no new runs until you restart it. |
-| Buttons say "is offline" | The agent isn't running or can't reach the hub. Check its window or the status page. |
+| Buttons say "is offline" | The agent isn't running or can't reach the hub. Check its window or the Status tab. |
 
 ## What the agent shares with the hub
 
 - **Sent:** your pump's name, the buttons and limits from `[PUMP]`, the live queue (who's waiting and for how long), how long each run lasted, and photos, only when someone taps 📸.
 - **Never sent:** your Kasa username and password, your Tuya plug's device ID and local key, your plug's IP address and your camera settings.
 
+The settings page is local too. It only answers requests for `127.0.0.1` or `localhost` from your own PC, and it never shows your passwords, keys or pairing token.
+
 ## Removing a pump
 
 *Leaving so soon? The lab door is always open.*
 
 1. Send `/unpair name` to the bot.
-2. Stop the agent and delete `agent-state.json`.
+2. Press **Forget pairing** on the Pairing tab, or stop the agent and delete `agent-state.json`.
 3. To start over, run the agent again for a new pairing code. To remove it completely, delete the agent folder.

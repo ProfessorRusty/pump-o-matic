@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+from configparser import ConfigParser
 from dataclasses import dataclass
 from pathlib import Path
 
-from pumpomatic.core.config import get_number, load_ini
+from pumpomatic.core.config import load_ini
 
 DEFAULT_INI = """\
 [HUB]
@@ -78,61 +79,129 @@ class AgentSettings:
     state_path: Path
 
 
-def load_settings(path: Path) -> AgentSettings:
-    config = load_ini(path, DEFAULT_INI)
+class SettingsError(Exception):
+    """Invalid settings. `errors` maps "SECTION.key" to a message naming the field."""
+
+    def __init__(self, errors: dict[str, str]) -> None:
+        self.errors = errors
+        super().__init__(next(iter(errors.values()), "Invalid settings."))
+
+
+def ensure_ini(path: Path) -> bool:
+    """Create agent.ini with the defaults if it is missing. Returns True when it did."""
+    if path.exists():
+        return False
+    path.write_text(DEFAULT_INI, encoding="utf-8")
+    if os.name == "posix":
+        path.chmod(0o600)
+    return True
+
+
+def config_from_values(values: dict[str, str | None]) -> ConfigParser:
+    """Defaults overlaid with "SECTION.key" -> value. None values keep the default."""
+    config = ConfigParser(interpolation=None)
+    config.read_string(DEFAULT_INI)
+    for name, value in values.items():
+        if value is None:
+            continue
+        section, _, key = name.partition(".")
+        if not config.has_section(section):
+            config.add_section(section)
+        config.set(section, key, value)
+    return config
+
+
+def _number(config: ConfigParser, section: str, key: str, minimum: float, integer: bool, errors: dict[str, str]) -> float | None:
+    raw = config.get(section, key).strip()
+    try:
+        value = int(raw) if integer else float(raw)
+    except ValueError:
+        value = None
+    if value is None or value < minimum:
+        kind = "a whole number" if integer else "a number"
+        errors.setdefault(f"{section}.{key}", f"{section}.{key} must be {kind}, {minimum:g} or more (got {raw!r}).")
+        return None
+    return value
+
+
+def collect_errors(config: ConfigParser) -> dict[str, str]:
+    """Every problem in the config, keyed by "SECTION.key", in the order startup reports them."""
+    errors: dict[str, str] = {}
     plug = config.get("PLUG", "driver").strip().lower()
     if plug not in ("stub", "kasa", "tuya", "none"):
-        raise SystemExit("PLUG.driver must be stub, kasa, tuya or none.")
+        errors["PLUG.driver"] = "PLUG.driver must be stub, kasa, tuya or none."
     user, password = config.get("PLUG", "username").strip(), config.get("PLUG", "password")
     if bool(user) != bool(password):
-        raise SystemExit("Set both PLUG.username and PLUG.password, or neither.")
-    device_id = config.get("PLUG", "device_id").strip()
-    local_key = config.get("PLUG", "local_key").strip()
-    version = config.get("PLUG", "version").strip()
+        errors["PLUG.username"] = errors["PLUG.password"] = "Set both PLUG.username and PLUG.password, or neither."
     if plug == "tuya":
-        if not device_id:
-            raise SystemExit("PLUG.driver = tuya needs PLUG.device_id from the tinytuya wizard.")
-        if len(local_key) != 16:
-            raise SystemExit("PLUG.local_key must be the 16-character key from the tinytuya wizard.")
+        if not config.get("PLUG", "device_id").strip():
+            errors["PLUG.device_id"] = "PLUG.driver = tuya needs PLUG.device_id from the tinytuya wizard."
+        if len(config.get("PLUG", "local_key").strip()) != 16:
+            errors["PLUG.local_key"] = "PLUG.local_key must be the 16-character key from the tinytuya wizard."
+        version = config.get("PLUG", "version").strip()
         if version not in ("", "3.1", "3.2", "3.3", "3.4", "3.5"):
-            raise SystemExit(f"PLUG.version must be 3.1 to 3.5, or blank to detect it (got {version!r}).")
-    camera = config.get("WEBCAM", "driver").strip().lower()
-    if camera not in ("stub", "opencv", "none"):
-        raise SystemExit("WEBCAM.driver must be stub, opencv or none.")
-    max_seconds = get_number(config, "PUMP", "max_seconds", minimum=1)
-    buttons = tuple(part.strip() for part in config.get("PUMP", "buttons").split(",") if part.strip())
-    for button in buttons:
-        try:
-            ok = 0 < float(button) <= max_seconds
-        except ValueError:
-            ok = False
-        if not ok:
-            raise SystemExit(f"PUMP.buttons: {button!r} must be a number of seconds up to PUMP.max_seconds.")
-    url = config.get("HUB", "url").strip()
-    if not url.startswith(("ws://", "wss://")):
-        raise SystemExit("HUB.url must start with ws:// or wss://.")
+            errors["PLUG.version"] = f"PLUG.version must be 3.1 to 3.5, or blank to detect it (got {version!r})."
+    if config.get("WEBCAM", "driver").strip().lower() not in ("stub", "opencv", "none"):
+        errors["WEBCAM.driver"] = "WEBCAM.driver must be stub, opencv or none."
+    max_seconds = _number(config, "PUMP", "max_seconds", 1, False, errors)
+    if max_seconds is not None:
+        for button in (part.strip() for part in config.get("PUMP", "buttons").split(",") if part.strip()):
+            try:
+                ok = 0 < float(button) <= max_seconds
+            except ValueError:
+                ok = False
+            if not ok:
+                errors["PUMP.buttons"] = f"PUMP.buttons: {button!r} must be a number of seconds up to PUMP.max_seconds."
+                break
+    if not config.get("HUB", "url").strip().startswith(("ws://", "wss://")):
+        errors["HUB.url"] = "HUB.url must start with ws:// or wss://."
+    _number(config, "PUMP", "max_user_in_queue", 1, True, errors)
+    _number(config, "PUMP", "gap_seconds", 0, False, errors)
+    _number(config, "PUMP", "liters_per_minute", 0, False, errors)
+    _number(config, "WEBCAM", "port", 0, True, errors)
+    _number(config, "WEBCAM", "resolution_width", 1, True, errors)
+    _number(config, "WEBCAM", "resolution_height", 1, True, errors)
+    _number(config, "UI", "port", 0, True, errors)
+    return errors
+
+
+def settings_from_config(config: ConfigParser, path: Path) -> AgentSettings:
+    """Build settings from a config. Raises SettingsError listing every problem."""
+    errors = collect_errors(config)
+    if errors:
+        raise SettingsError(errors)
+    get = config.get
+    lpm = float(get("PUMP", "liters_per_minute").strip())
     return AgentSettings(
-        hub_url=url,
-        name=config.get("HUB", "name").strip() or "My pump",
-        plug_driver=plug,
-        plug_ip=config.get("PLUG", "ip").strip(),
-        kasa_username=user,
-        kasa_password=password,
-        tuya_device_id=device_id,
-        tuya_local_key=local_key,
-        tuya_version=version,
-        buttons=buttons,
-        max_seconds=max_seconds,
-        max_user_in_queue=int(get_number(config, "PUMP", "max_user_in_queue", minimum=1, integer=True)),
-        gap_seconds=get_number(config, "PUMP", "gap_seconds", minimum=0),
-        liters_per_minute=get_number(config, "PUMP", "liters_per_minute", minimum=0) or None,
-        camera_driver=camera,
-        camera_port=int(get_number(config, "WEBCAM", "port", minimum=0, integer=True)),
-        camera_width=int(get_number(config, "WEBCAM", "resolution_width", minimum=1, integer=True)),
-        camera_height=int(get_number(config, "WEBCAM", "resolution_height", minimum=1, integer=True)),
-        ui_port=int(get_number(config, "UI", "port", minimum=0, integer=True)),
+        hub_url=get("HUB", "url").strip(),
+        name=get("HUB", "name").strip() or "My pump",
+        plug_driver=get("PLUG", "driver").strip().lower(),
+        plug_ip=get("PLUG", "ip").strip(),
+        kasa_username=get("PLUG", "username").strip(),
+        kasa_password=get("PLUG", "password"),
+        tuya_device_id=get("PLUG", "device_id").strip(),
+        tuya_local_key=get("PLUG", "local_key").strip(),
+        tuya_version=get("PLUG", "version").strip(),
+        buttons=tuple(part.strip() for part in get("PUMP", "buttons").split(",") if part.strip()),
+        max_seconds=float(get("PUMP", "max_seconds").strip()),
+        max_user_in_queue=int(get("PUMP", "max_user_in_queue").strip()),
+        gap_seconds=float(get("PUMP", "gap_seconds").strip()),
+        liters_per_minute=lpm or None,
+        camera_driver=get("WEBCAM", "driver").strip().lower(),
+        camera_port=int(get("WEBCAM", "port").strip()),
+        camera_width=int(get("WEBCAM", "resolution_width").strip()),
+        camera_height=int(get("WEBCAM", "resolution_height").strip()),
+        ui_port=int(get("UI", "port").strip()),
         state_path=path.with_name("agent-state.json"),
     )
+
+
+def load_settings(path: Path) -> AgentSettings:
+    config = load_ini(path, DEFAULT_INI)
+    try:
+        return settings_from_config(config, path)
+    except SettingsError as error:
+        raise SystemExit(str(error)) from None
 
 
 class TokenStore:

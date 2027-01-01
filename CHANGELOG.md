@@ -6,6 +6,23 @@ Add each change under **Unreleased** as you make it. To release, see [Releases](
 
 ## [Unreleased]
 
+### Added
+
+- **Agent settings page:** the agent's local page (`http://127.0.0.1:8781`) is now a small app with Status, Pairing and Settings tabs. It updates live and loads nothing from outside your computer.
+- **Settings form:** edit every `agent.ini` setting with labels, help text and checks beside each field. Save is disabled until everything is valid. Fields that don't apply to the chosen plug driver are hidden, and buttons are an editable list of durations. Saving keeps your comments, writes the file safely, and applies the change without restarting the program. If the new settings fail to start, the agent goes back to the old ones.
+- **Secrets stay hidden:** the Kasa password and Tuya local key show only as "set". Leave them alone to keep them, type a new value, or clear them.
+- **Guided pairing:** the Pairing tab shows the code in large type, a copy button for the `/pair CODE` command, a countdown, and steps for Telegram and Discord. An expired code can be replaced with one click. The tab switches to the owner's name once the hub confirms, and shows the hub's reason if it refuses. You can also forget a pairing, with a confirmation and a reminder to `/unpair`.
+- **First-run setup:** starting the agent with no `agent.ini` creates one and opens the settings page, rather than exiting. The first save moves you on to pairing.
+- **Unpair picker:** `/unpair` with no name shows a button for each device, so you can remove the one you mean. Devices with the same name get an id tail on their buttons (and in the list) to tell them apart, and a button removes that exact device. Only the device's owner can press it. `/unpair NAME` still works. On Discord the `name` option is now optional, and the picker is private.
+
+### Changed
+
+- An `agent.ini` with invalid values no longer stops the agent. It opens the settings page with the errors showing and doesn't touch the plug or the hub until they're fixed.
+- The page only answers requests for `127.0.0.1` or `localhost`, and only from the page itself.
+- The agent prints the page's address when it starts, and still prints the pairing code in the terminal. The `agent.ini` keys and the hub protocol are unchanged.
+- Updated `AGENT_SETUP.md` and `AGENT_SETUP_WINDOWS.md` to match.
+- On Telegram, `/unpair` only works in a private chat with the bot, with or without a name. In a group the bot asks you to message it directly.
+
 ## [0.1.0] - 2026-12-28
 
 The first release: a rewrite of the original `kasa-telegram-bot` v2 as a hub and an agent.

@@ -331,10 +331,19 @@ class DiscordAdapter:
             await reply(interaction, service.list_devices(identity(interaction.user)), private=True)
 
         @command("unpair", "Retire one of your devices from the lab")
-        @app_commands.describe(name="Which device")
+        @app_commands.describe(name="Which device. Leave empty to pick from buttons.")
         @app_commands.autocomplete(name=my_devices)
-        async def unpair(interaction: discord.Interaction, name: str) -> None:
-            await reply(interaction, service.unpair(identity(interaction.user), name), private=True)
+        async def unpair(interaction: discord.Interaction, name: str = "") -> None:
+            if name:
+                await reply(interaction, service.unpair(identity(interaction.user), name), private=True)
+                return
+            picker = service.unpair_picker(identity(interaction.user))
+            if isinstance(picker, str):
+                await reply(interaction, picker, private=True)
+            else:
+                await interaction.response.send_message(
+                    panel_content(picker), view=build_view(picker), ephemeral=True
+                )
 
         @command("link", "Bring your Telegram account into the lab, or redeem a code from it")
         @app_commands.describe(code="A code from /link in Telegram. Leave empty to get a code for Telegram.")

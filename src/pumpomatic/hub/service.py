@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from pumpomatic.core import protocol as p
 from pumpomatic.core.adapter import ChatAdapter, Identity, Toast
-from pumpomatic.core.panel import REFRESH, build_controls, decode_token, render_panel, stats_lines
+from pumpomatic.core.panel import REFRESH, Button, PanelView, build_controls, decode_token, render_panel, stats_lines
 
 from .devices import CODE_ALPHABET, PAIRING_TTL, DeviceHub, DeviceOffline
 from .store import Device, Panel, Store
@@ -33,6 +33,8 @@ STATS_TOP = 10  # Pumpers listed by /stats.
 MAX_NOTE_LENGTH = 40  # /pump message, as in v2.
 LINK_TTL = 600.0  # Seconds a /link code stays valid.
 MAX_LINK_CODES = 1000  # Live /link codes. Stops a script from filling memory.
+UNPAIR_PREFIX = "u:"  # Picker buttons carry "u:<device id>". Panel buttons start with "p:".
+MAX_UNPAIR_BUTTONS = 5  # Discord shows at most 5 rows of buttons.
 PLATFORM_NAMES = {"telegram": "Telegram", "discord": "Discord"}
 NO_PANELS = "No lab bench in this chat yet. Ask the pump's owner to set one up with /panel."
 
@@ -216,11 +218,39 @@ class Service:
         device, error = self._pick_device(who, name)
         if device is None:
             return error
+        return self._remove_device(device)
+
+    def _remove_device(self, device: Device) -> str:
         for panel in self.store.open_panels(device.id):
             self._close_panel(panel, f"🎛 {device.name} has left the lab. This panel no longer works.")
         self.devices.disconnect(device.id)
         self.store.delete_device(device.id)
         return f"“{device.name}” has left the lab. To bring it back, pair its agent again."
+
+    def unpair_picker(self, who: Identity) -> PanelView | str:
+        """/unpair with no name: a button per device. A plain message when there is nothing to pick."""
+        account = self.store.account_for(who, create=False)
+        devices = self.store.devices_of(account) if account else []
+        if not devices:
+            return "You have no devices. Start the agent and send me /pair CODE privately."
+        names = [d.name.lower() for d in devices]
+        lines, rows = ["Which piece of equipment leaves the lab, lab partner?"], []
+        for device in devices[:MAX_UNPAIR_BUTTONS]:
+            tail = f" …{device.id[-4:]}" if names.count(device.name.lower()) > 1 else ""
+            status = "🟢 online" if self.devices.is_online(device.id) else "⚫ offline"
+            lines.append(f"• {device.name} — {status}{f' (id{tail})' if tail else ''}")
+            rows.append([Button(f"🗑 {device.name}{tail}", UNPAIR_PREFIX + device.id, "admin")])
+        if len(devices) > MAX_UNPAIR_BUTTONS:
+            lines.append("More devices than buttons. Use /unpair NAME for the rest.")
+        return PanelView("\n".join(lines), rows)
+
+    def _press_unpair(self, who: Identity, device_id: str) -> Toast:
+        device = self.store.device(device_id)
+        if device is None:
+            return Toast("That one has already left the lab.", alert=True)
+        if self.store.account_for(who, create=False) != device.account_id:
+            return Toast("That isn't your device.", alert=True)
+        return Toast(self._remove_device(device), alert=True)
 
     def stats(self, who: Identity, chat_id: str, name: str = "") -> str:
         """Stats for the device(s) with a panel in this chat, else the caller's own device."""
@@ -277,6 +307,8 @@ class Service:
     # ---- button presses ---------------------------------------------------
 
     async def press(self, who: Identity, token: str) -> Toast:
+        if token.startswith(UNPAIR_PREFIX):
+            return self._press_unpair(who, token[len(UNPAIR_PREFIX):])
         decoded = decode_token(token)
         panel = self.store.panel(decoded[0]) if decoded else None
         if panel is None or decoded[1] >= len(panel.controls):

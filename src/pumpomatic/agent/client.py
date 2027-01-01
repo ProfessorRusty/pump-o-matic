@@ -6,6 +6,7 @@ import asyncio
 import base64
 import logging
 import random
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -32,6 +33,8 @@ class AgentStatus:
     paired: bool = False
     owner: str = ""
     pairing_code: str = ""
+    pairing_expires_at: float = 0.0  # Epoch seconds; 0 when there is no code.
+    rejected_reason: str = ""
     last_error: str = ""
     log: deque[str] = field(default_factory=lambda: deque(maxlen=50))
 
@@ -107,6 +110,7 @@ class AgentClient:
                     self._ws = None
                     self.status.connected = False
                     self.status.pairing_code = ""
+                    self.status.pairing_expires_at = 0.0
                     if self.pump:
                         await self.pump.halt("Lost the hub connection. Pump stopped until it reconnects.")
                     if was_connected:
@@ -136,6 +140,8 @@ class AgentClient:
             case p.PairingCode(code=code, expires_in=expires_in):
                 self.status.paired = False
                 self.status.pairing_code = code
+                self.status.pairing_expires_at = time.time() + expires_in
+                self.status.rejected_reason = ""
                 self._log(f"Pairing code {code}: send /pair {code} to the bot within {expires_in // 60} minutes.")
                 print(f"\n    Pair this device: send  /pair {code}  to the bot.\n", flush=True)
             case p.Paired(token=token, device_id=device_id, owner=owner):
@@ -144,10 +150,12 @@ class AgentClient:
             case p.Welcome(owner=owner):
                 self._ready(owner, f"Hub welcomed us back. Owner: {owner}.")
             case p.Rejected(reason=reason, forget_token=forget):
+                self.status.rejected_reason = reason
                 self._log(f"Hub rejected us: {reason}")
                 if forget:
                     self.tokens.clear()
                     self.status.paired = False
+                    self.status.owner = ""
                 await ws.close()
             case p.Run():
                 task = asyncio.create_task(self._run(ws, message))
@@ -158,11 +166,29 @@ class AgentClient:
         self.status.paired = True
         self.status.owner = owner
         self.status.pairing_code = ""
+        self.status.pairing_expires_at = 0.0
+        self.status.rejected_reason = ""
         self._log(text)
         if self.pump:
             self.pump.set_accepting(True)
         self._send_state(self.pump.snapshot() if self.pump else None)
         self._flush_outbox()
+
+    async def reconnect(self) -> None:
+        """Close the current connection. run_forever dials again, and an unpaired agent gets a fresh code."""
+        ws = self._ws
+        if ws is not None and not ws.closed:
+            await ws.close()
+
+    async def forget_pairing(self) -> None:
+        """Drop the device token and reconnect to ask the hub for a new pairing code."""
+        self.tokens.clear()
+        self.status.paired = False
+        self.status.owner = ""
+        self.status.pairing_code = ""
+        self.status.pairing_expires_at = 0.0
+        self._log("Pairing forgotten. Requesting a new code.")
+        await self.reconnect()
 
     # ---- actions ----------------------------------------------------------
 

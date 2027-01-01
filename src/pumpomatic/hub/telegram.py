@@ -297,11 +297,21 @@ class TelegramAdapter:
             await update.effective_message.reply_text(self.service.list_devices(identity(update.effective_user)))
 
     async def _unpair(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        message, user = update.effective_message, update.effective_user
-        if message and user:
-            name = " ".join(context.args or [])
+        message, user, chat = update.effective_message, update.effective_user, update.effective_chat
+        if not message or not user or not chat:
+            return
+        if chat.type != ChatType.PRIVATE:
+            await message.reply_text("Unpair in a private chat with me, lab partner. Message me directly and send /unpair there.")
+            return
+        name = " ".join(context.args or [])
+        if name:
             await message.reply_text(self.service.unpair(identity(user), name))
-
+            return
+        picker = self.service.unpair_picker(identity(user))
+        if isinstance(picker, str):
+            await message.reply_text(picker)
+        else:
+            await message.reply_text(picker.text, reply_markup=keyboard(picker))
     async def _panel(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         message, user, chat = update.effective_message, update.effective_user, update.effective_chat
         if not message or not user or not chat:
